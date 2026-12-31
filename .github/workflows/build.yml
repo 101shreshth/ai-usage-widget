@@ -1,0 +1,59 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write # to attach the zip to a release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build one self-contained exe
+        run: >
+          dotnet publish src/AiUsage/AiUsage.csproj -c Release -r win-x64 --self-contained -o out
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:DebugType=none
+
+      - name: Check that it runs, with sample data
+        shell: pwsh
+        run: |
+          ./tools/make-sample-data.ps1 -Out "$env:RUNNER_TEMP/sample"
+          $env:AI_USAGE_HOME = "$env:RUNNER_TEMP/sample"
+          $env:AI_USAGE_DATA = "$env:RUNNER_TEMP/sample/.ai-usage"
+          $p = Start-Process ./out/AiUsage.exe -ArgumentList '--snapshot', "$env:RUNNER_TEMP/widget.png", '--dark', '--days', '7' -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'The widget did not finish in 90 seconds.' }
+          if ((Get-Item "$env:RUNNER_TEMP/widget.png").Length -lt 20000) { throw 'The picture looks empty.' }
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          Copy-Item README.md, LICENSE out
+          Compress-Archive -Path out/* -DestinationPath AiUsage-win-x64.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AiUsage-win-x64
+          path: |
+            AiUsage-win-x64.zip
+            ${{ runner.temp }}/widget.png
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload $env:TAG AiUsage-win-x64.zip --clobber

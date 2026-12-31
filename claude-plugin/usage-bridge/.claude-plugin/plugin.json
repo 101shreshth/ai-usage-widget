@@ -1,0 +1,8 @@
+{
+  "name": "usage-bridge",
+  "version": "1.0.0",
+  "description": "Saves Claude's 5-hour and weekly usage percentages to a local file for the AI Usage desktop widget.",
+  "author": { "name": "101shreshth" },
+  "homepage": "https://github.com/101shreshth/ai-usage-widget",
+  "license": "MIT"
+}

@@ -1,0 +1,11 @@
+{
+  "name": "ai-usage",
+  "owner": { "name": "101shreshth" },
+  "plugins": [
+    {
+      "name": "usage-bridge",
+      "source": "./claude-plugin/usage-bridge",
+      "description": "Saves Claude's 5-hour and weekly usage percentages for the AI Usage desktop widget."
+    }
+  ]
+}

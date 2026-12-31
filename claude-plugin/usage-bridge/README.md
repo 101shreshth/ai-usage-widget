@@ -6,6 +6,8 @@ It writes `.ai-usage/claude-limits.json` in your user folder after each reply, a
 
 ## Install
 
+You need [Git](https://git-scm.com/download/win), which Claude Code uses to fetch plugins.
+
 ```
 /plugin install usage-bridge --marketplace 101shreshth/ai-usage-widget
 ```

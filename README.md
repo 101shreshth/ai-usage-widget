@@ -34,6 +34,8 @@ To open it every time you sign in, choose **⋯**, then **Start with Windows**.
 
 Codex limits appear on their own. Claude's 5-hour and weekly percentages need a small Claude Code plugin that is included in this repository.
 
+Claude Code uses [Git](https://git-scm.com/download/win) to fetch plugins. If you don't have it, run `winget install Git.Git` in a terminal first, then restart Claude.
+
 **In the Claude desktop app:** click **+** next to the prompt box, then **Plugins**, then **Add marketplace**. Enter `101shreshth/ai-usage-widget`, then add **usage-bridge**.
 
 **In a Claude Code terminal session:**
@@ -103,6 +105,8 @@ You do not need the OpenAI or Claude API links to see Codex or your Claude plan.
 ## If something looks wrong
 
 **Claude shows no percentages.** Check that the usage-bridge plugin is on, then send a message in Claude Code. The limits are reported for Pro, Max and similar plans, not for API keys.
+
+**The plugin install says "git not found".** Run `winget install Git.Git` in a terminal, restart Claude, and try again.
 
 **Codex shows no percentages.** Send one message in Codex. The widget reads the limits from its log.
 

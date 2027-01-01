@@ -49,7 +49,7 @@ public sealed class ProviderView
     public bool IsRefused;
     public LinkConfig? Link;
     public Tab Tab;
-    /// <summary>The one figure that matters most, such as "32.95" with the unit "credits left".</summary>
+    /// <summary>The one figure that matters most, such as "412.5" with the unit "credits left".</summary>
     public string? Big, BigUnit;
     public List<UseRec> Uses = new();
     /// <summary>Daily spending, or null when the service shares none.</summary>

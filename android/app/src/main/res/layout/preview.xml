@@ -15,6 +15,10 @@
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="1dp" android:paddingBottom="1dp">
         <ImageView android:layout_width="17dp" android:layout_height="10dp" android:scaleType="fitStart" android:src="@drawable/mark_done" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Pick a spot" android:textColor="@color/soft" android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="1dp" android:paddingBottom="1dp">
+        <ImageView android:layout_width="17dp" android:layout_height="10dp" android:scaleType="fitStart" android:src="@drawable/mark_done" />
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Measure the beds" android:textColor="@color/soft" android:textSize="13sp" />
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="1dp" android:paddingBottom="1dp">
@@ -24,6 +28,10 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="1dp" android:paddingBottom="1dp">
         <ImageView android:layout_width="17dp" android:layout_height="10dp" android:scaleType="fitStart" android:src="@drawable/mark_next" />
         <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Draw the plan" android:textColor="@color/soft" android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="1dp" android:paddingBottom="1dp">
+        <ImageView android:layout_width="17dp" android:layout_height="10dp" android:scaleType="fitStart" android:src="@drawable/mark_next" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Order the seeds" android:textColor="@color/soft" android:textSize="13sp" />
     </LinearLayout>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingTop="3dp" android:paddingBottom="3dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
@@ -39,4 +47,11 @@
                 <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="38" android:background="@drawable/track" android:backgroundTint="@color/s1" />
             </LinearLayout>
         </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="38dp" android:layout_marginBottom="-6dp" android:orientation="horizontal">
+        <TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:maxLines="1" android:text="@string/tokens" android:textColor="@color/soft" android:textSize="13sp" />
+        <TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:maxLines="1" android:text="@string/credits" android:textColor="@color/soft" android:textSize="13sp" />
+        <TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:maxLines="1" android:text="@string/costs" android:textColor="@color/soft" android:textSize="13sp" />
+        <TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:maxLines="1" android:text="@string/settings" android:textColor="@color/soft" android:textSize="13sp" />
+    </LinearLayout>
 </LinearLayout>

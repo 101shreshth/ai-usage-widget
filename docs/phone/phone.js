@@ -13,6 +13,8 @@
   const app = isApp ? window.app : null, isAndroid = !isApp && /Android/.test(navigator.userAgent), project = 'https://github.com/101shreshth/ai-usage-widget/';
   const isInstalled = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
   const byId = id => document.getElementById(id), main = byId('main');
+  const jump = document.createElement('nav'); // not in index.html: a browser may still have an older one
+  jump.id = 'jump'; jump.hidden = true; jump.setAttribute('aria-label', 'Parts of this page'); main.after(jump);
   const kept = { get: k => { try { return localStorage.getItem('ai-usage-' + k); } catch { return null; } },
     set: (k, v) => { try { v === null ? localStorage.removeItem('ai-usage-' + k) : localStorage.setItem('ai-usage-' + k, v); return true; } catch { return false; } } };
 
@@ -179,6 +181,17 @@
   }
   /** The app couldn't send what was tapped. */
   window.failed = id => { const one = asked.get(id); asked.delete(id); said = LOST; one?.end?.(said); draw(); };
+  /** What was tapped on the widget: a service, a part of the page, the settings, or nothing for the top, where the task is. */
+  window.reveal = name => {
+    if (!sheet.hidden) {
+      if (sheet.querySelector('input')) return; // something may be typed there
+      addEventListener('popstate', () => reveal(name), { once: true });
+      return back();
+    }
+    if (name === 'Settings') return byId('more').click();
+    const one = name && [...main.querySelectorAll('[data-part]')].find(e => e.dataset.part === name);
+    if (one) one.scrollIntoView(); else scrollTo(0, 0);
+  };
   window.news = () => { const before = data?.at; takeLast(); if (data?.at !== before) problem = phone.problem || null; hear(); draw(); };
 
   // ---- words ----
@@ -212,7 +225,7 @@
     return e;
   }
   const colored = (e, slot) => { e.style.setProperty('--c', Number.isInteger(slot) && slot >= 0 && slot < 8 ? `var(--s${slot})` : 'var(--s)'); return e; };
-  const dot = slot => colored(h('span.dot'), slot);
+  const dot = slot => colored(h('span.dot'), slot), part = (name, e) => { e.dataset.part = name; return e; };
 
   function meter(raw, slot) {
     const l = now(raw), fill = h('i'), bar = h('div.bar', fill);
@@ -239,9 +252,9 @@
 
   function provider(v) {
     const order = ['low', 'fast', 'almost', 'out'], state = v.limits.map(l => now(l).state).filter(Boolean).sort((a, b) => order.indexOf(b) - order.indexOf(a))[0];
-    return h('section', h('h2', dot(v.slot), v.name, ' ', v.plan && h('small', v.plan), state && h('span.state', STATES[state] || '')),
+    return part(v.name, h('section', h('h2', dot(v.slot), v.name, ' ', v.plan && h('small', v.plan), state && h('span.state', STATES[state] || '')),
       v.missing ? h('p.note', 'No limits yet. The widget on your PC says how to turn them on.') : [trouble(v), !v.limits.length && v.value && h('p.meter', h('b', v.value), ' ', h('span.soft', v.unit || '')), v.limits.map(l => meter(l, v.slot))],
-      v.code === 'counter' && data.settings && count(v));
+      v.code === 'counter' && data.settings && count(v)));
   }
 
   /** The − and + of a message counter. */
@@ -287,44 +300,44 @@
     const period = days === 1 ? t.today : days === 7 ? t.week : t.month, count = days === 1 ? 24 : days, shown = picked.bar ?? null;
     const label = i => days === 1 ? `${hour(i)} to ${hour(i + 1)}` : dayAt(t.firstDay, 30 - days + i), series = t.series.map(s => ({ ...s, values: days === 1 ? s.hours : s.days.slice(-days) }));
     const total = sum(series.map(s => shown === null ? sum(s.values) : s.values[shown]));
-    return h('section', h('h2', 'Tokens'), choice('picks', [[1, 'Today'], [7, '7 days'], [30, '30 days']], days, n => { days = n; picked.bar = null; kept.set('days', n); draw('picks', n); }),
+    return part('Tokens', h('section', h('h2', 'Tokens'), choice('picks', [[1, 'Today'], [7, '7 days'], [30, '30 days']], days, n => { days = n; picked.bar = null; kept.set('days', n); draw('picks', n); }),
       h('div.sums', h('div', h('b', tokens(total)), h('span.soft', shown === null ? 'tokens' : label(shown))), shown === null && h('div', h('b', money(period.usd)), h('span.soft', 'at API prices'))),
       shown === null && h('p.note', 'What the same use would cost if you paid for each token. This is not a bill.'),
       columns('bar', series, label, n => tokens(n) + ' tokens', days === 1 ? [hour(0), hour(12), hour(24)] : [label(0), label(count - 1)]), keyOf(series, shown, tokens),
       table(['Model', 'Tokens', 'At API prices'], period.models.map(m => [m.name, tokens(m.tokens), m.usd === undefined ? 'no price' : money(m.usd)])),
-      period.kinds && table(['Kind', 'Tokens', 'At API prices'], period.kinds.map(([n, usd], i) => [KINDS[i], tokens(n), money(usd)])));
+      period.kinds && table(['Kind', 'Tokens', 'At API prices'], period.kinds.map(([n, usd], i) => [KINDS[i], tokens(n), money(usd)]))));
   }
 
   /** The money spent with the linked APIs, as they report it. */
   function costPart() {
     const c = data.costs, list = data.services.filter(s => s.kind === 'costs');
     if (!list.length) return null;
-    if (!c) return h('section', h('h2', 'API costs'), list.map(service));
+    if (!c) return part('API costs', h('section', h('h2', 'API costs'), list.map(service)));
     const last = c.series[0].days.length, today = dateAt(c.firstDay, last - 1), left = period === 'month' ? new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate() : 0; // the days to come stay empty
     const count = period === 'month' ? today.getDate() + left : period === 'week' ? 7 : 30, shown = picked.cost !== null && picked.cost < count ? picked.cost : null;
     const now = period === 'month' ? c.month : period === 'week' ? c.week : c.days30, series = c.series.map(s => ({ ...s, values: [...s.days.slice(left - count), ...Array(left).fill(0)] })), label = i => dayAt(c.firstDay, last + left - count + i);
     const apart = period === 'month' && c.apart ? c.apart.usd : 0;
-    return h('section', h('h2', 'API costs'), choice('costs', [['month', 'This month'], ['week', '7 days'], ['days30', '30 days']], period, p => { period = p; picked.cost = null; kept.set('period', p); draw('costs', p); }),
+    return part('API costs', h('section', h('h2', 'API costs'), choice('costs', [['month', 'This month'], ['week', '7 days'], ['days30', '30 days']], period, p => { period = p; picked.cost = null; kept.set('period', p); draw('costs', p); }),
       h('div.sums', h('div', h('b', money(shown === null ? now.usd + apart : sum(series.map(s => s.values[shown])))), h('span.soft', shown === null ? 'spent' : label(shown)))),
       c.apart && h('p.note', period === 'month' ? `${c.apart.names} only in the total: no daily figures are shared.` : `Without ${c.apart.names}: no daily figures are shared.`),
       columns('cost', series, label, money, [label(0), label(count - 1)]), keyOf(series, shown, money),
-      table(c.series.length > 1 ? ['Model', 'Service', 'Spent'] : ['Model', 'Spent'], now.models.map(m => c.series.length > 1 ? [m.name, m.from || '', money(m.usd)] : [m.name, money(m.usd)])), list.map(service));
+      table(c.series.length > 1 ? ['Model', 'Service', 'Spent'] : ['Model', 'Spent'], now.models.map(m => c.series.length > 1 ? [m.name, m.from || '', money(m.usd)] : [m.name, money(m.usd)])), list.map(service)));
   }
 
   /** Credits, or the budget of an API. */
   function service(s) {
     const name = 'use' + (s.id || s.name), shown = picked[name] ?? null, days = s.uses?.days, count = n => number(n, { maximumFractionDigits: n < 100 ? 1 : 0 });
     const first = days && new Date(startOf(Date.now()).getTime() - 29 * 864e5 + 432e5), iso = first && `${first.getFullYear()}-${first.getMonth() + 1}-${first.getDate()}`;
-    return h('div.item', h('div.pair', h('span', dot(s.slot), s.name), s.value && h('span', h('b', s.value), ' ', h('span.soft', s.unit || ''))), trouble(s), s.limits.map(l => meter(l, s.slot)),
+    return part(s.name, h('div.item', h('div.pair', h('span', dot(s.slot), s.name), s.value && h('span', h('b', s.value), ' ', h('span.soft', s.unit || ''))), trouble(s), s.limits.map(l => meter(l, s.slot)),
       days && h('div.meter', h('div.pair', h('span', shown === null ? 'Used in the last 30 days' : dayAt(iso, shown)), h('b', count(shown === null ? sum(days) : days[shown]))),
         columns(name, [{ ...s, values: days }], i => dayAt(iso, i), n => count(n) + ' credits', [dayAt(iso, 0), 'Today'], true)),
-      s.uses && table(['Used for', 'Credits'], s.uses.top.map(u => [u.name, count(u.credits)])));
+      s.uses && table(['Used for', 'Credits'], s.uses.top.map(u => [u.name, count(u.credits)]))));
   }
   const trouble = s => s.problem ? h('p.trouble', s.problem, s.refused && s.id && data.settings && button('Paste a new key', () => change(s.id), 'link')) : s.needsFix && h('p.note', 'This needs a look in the widget on your PC.');
 
   function credits() {
     const list = data.services.filter(s => s.kind === 'credits');
-    return list.length ? h('section', h('h2', 'Credits'), list.map(service)) : null;
+    return list.length ? part('Credits', h('section', h('h2', 'Credits'), list.map(service))) : null;
   }
 
   /** What Claude Code and Codex work on, with the steps of the first. The PC sends it while it happens. */
@@ -365,8 +378,11 @@
 
   function empty(title, text) { return h('div.empty', h('b', title), text); }
 
+  /** The part at the top of the screen. It stays there when something above it gets longer or shorter. */
+  const topPart = () => [...main.querySelectorAll('[data-part]')].map(e => ({ name: e.dataset.part, box: e.getBoundingClientRect() })).filter(e => e.box.top < 2 && e.box.bottom > 2).pop();
   function draw(group, n) {
-    const age = byId('age');
+    const age = byId('age'), held = !main.hidden && scrollY > 0 && topPart();
+    jump.hidden = true;
     byId('again').hidden = !key;
     byId('more').hidden = !key || !data || !!data.off || !data.settings && !isApp && !isApple && !(canPush && data.push);
     byId('again').classList.toggle('busy', isAsked('refresh'));
@@ -393,7 +409,12 @@
         !problem && !isLive && old > 75 * 6e4 && h('p.note', `Your PC hasn’t sent anything since ${when(at)}. It may be off.`),
         isBusyNow && tasks, answer(), ...data.limits.map(provider), !isBusyNow && tasks, tokenPart(), credits(), costPart(), !isTipFirst && tip(),
       ].filter(Boolean));
+      const parts = ['Tokens', 'Credits', 'API costs'].filter(n => main.querySelector(`[data-part="${n}"]`));
+      jump.hidden = !parts.length || !byId('sheet').hidden;
+      if (jump.childElementCount !== parts.length + 1) jump.replaceChildren(...['Overview', ...parts].map(n => button(n, () => reveal(n))));
       if (group) main.querySelector(`[data-focus="${group}${n}"]`)?.focus({ preventScroll: true });
+      const same = held && [...main.querySelectorAll('[data-part]')].find(e => e.dataset.part === held.name);
+      if (same) scrollBy(0, same.getBoundingClientRect().top - held.box.top);
     } catch { main.replaceChildren(empty('This page is out of date', 'Close it and open it again to read what your PC sends now.')); }
   }
 
@@ -405,6 +426,8 @@
 
   // ---- settings ----
   const sheet = byId('sheet');
+  let stood = 0; // where the figures were scrolled to. The browser would do this by itself, but at a moment of its own
+  history.scrollRestoration = 'manual';
   /** A real widget for the iPhone. Apple takes those only from apps, so the free app Scriptable shows it: see iphone-widget.js. */
   let widgetText = null, hasWidget = false;
   async function readyWidget() {
@@ -424,8 +447,9 @@
   let hasCopied = false, fill = null; // draws the open part of the sheet again, when that is safe: never while something is being typed
   function show(title, back, redraw) {
     const isNew = sheet.hidden;
+    if (isNew) stood = scrollY;
     fill = redraw;
-    main.hidden = document.querySelector('header').hidden = true;
+    main.hidden = jump.hidden = document.querySelector('header').hidden = true;
     sheet.hidden = false;
     if (isNew) history.pushState({ sheet: 1 }, '');
     const b = button('', back, 'back');
@@ -434,7 +458,7 @@
     scrollTo(0, 0);
     b.focus({ preventScroll: true });
   }
-  function hide() { fill = null; sheet.hidden = true; main.hidden = document.querySelector('header').hidden = false; sheet.replaceChildren(); draw(); byId('more').focus({ preventScroll: true }); }
+  function hide() { fill = null; sheet.hidden = true; main.hidden = document.querySelector('header').hidden = false; sheet.replaceChildren(); draw(); byId('more').focus({ preventScroll: true }); scrollTo(0, stood); }
   const back = () => history.back();
   function body(...parts) {
     const all = () => [...sheet.querySelectorAll('button')], at = all().indexOf(document.activeElement);

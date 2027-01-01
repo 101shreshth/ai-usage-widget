@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.1
+
+Quicker on the phone.
+
+- New: the Android widget opens Tokens, Credits, API costs and Settings with one tap, when it is tall enough. A new widget starts one row taller, so that this, a task with its steps and a limit fit
+- New: hold the Android app's icon for the same four
+- New: the page has the same tabs as the widget on the PC, always at the bottom
+- Tapping the task or a limit on the Android widget opens exactly that, wherever the page was before
+- The page stays where you are reading when something above it changes
+- Fixed: on phones with an older browser, the charts had no bars
+
 ## 1.4.0
 
 - New: everything in the widget on your phone, live, Android or iPhone: the task in progress with its steps, limits, tokens, credits and costs. Right-click the widget, choose **Show on your phone…** and scan the code. It needs no account. Everything is encrypted, and it is off until you turn it on

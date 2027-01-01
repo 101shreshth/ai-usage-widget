@@ -22,7 +22,7 @@ A live widget and a task that stays on the lock screen would need an app in Appl
 
 Android asks once whether your browser may install apps, because this one isn't from Google Play. From 2027, Android also asks for an extra step for apps whose maker isn't registered with Google. [What Google says about it](https://developer.android.com/developer-verification)
 
-You can scan the code with more than one phone. Android 8 or iOS 16.4 is the oldest that works.
+You can scan the code with more than one phone. Android 8 or iOS 16.4 is the oldest that works. On Android it is tested with 12 and newer.
 
 ## How live it is
 
@@ -37,9 +37,11 @@ Some networks, such as guest Wi-Fi, keep devices apart. Windows or a VPN can als
 
 ## Android widget
 
-<img src="images/android-widget.png" alt="The widget on Android in three sizes: a task on step 3 of 5 with its steps, other chats, and the limits closest to running out" width="620">
+<img src="images/android-widget.png" alt="The widget on Android in three sizes: a task on step 3 of 5 with its steps, other chats, the limits closest to running out, and what opens tokens, credits, API costs and settings" width="620">
 
-The task in progress is at the top: its name, which step it is on, and the steps around it. A yellow sign means that it needs an answer from you. Below it are the limits closest to running out. Make the widget larger to see every step, other chats and more limits. A message counter has a **+** to count one. Tap anywhere else to open the whole page.
+The task in progress is at the top: its name, which step it is on, and the steps around it. A yellow sign means that it needs an answer from you. Below it are the limits closest to running out. Make the widget larger to see every step, other chats and more limits. A message counter has a **+** to count one.
+
+Tap the task or a limit to open it in the app. When the widget is tall enough, **Tokens**, **Credits**, **API costs** and **Settings** are at the bottom, each one tap away. Touch and hold the app's icon for the same four. You can drag each of them to your home screen.
 
 To add it later, touch and hold your home screen, tap **Widgets** and choose **AI Usage**.
 

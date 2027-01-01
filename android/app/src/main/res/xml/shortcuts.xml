@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shown when the app's icon is held. Each can be dragged to the home screen. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="tokens" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/tokens">
+        <intent android:action="android.intent.action.VIEW" android:data="aiusage://show/Tokens" android:targetClass="aiusage.widget.MainActivity" android:targetPackage="aiusage.widget" />
+    </shortcut>
+    <shortcut android:shortcutId="credits" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/credits">
+        <intent android:action="android.intent.action.VIEW" android:data="aiusage://show/Credits" android:targetClass="aiusage.widget.MainActivity" android:targetPackage="aiusage.widget" />
+    </shortcut>
+    <shortcut android:shortcutId="costs" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/costs">
+        <intent android:action="android.intent.action.VIEW" android:data="aiusage://show/API%20costs" android:targetClass="aiusage.widget.MainActivity" android:targetPackage="aiusage.widget" />
+    </shortcut>
+    <shortcut android:shortcutId="settings" android:icon="@mipmap/icon" android:shortcutShortLabel="@string/settings">
+        <intent android:action="android.intent.action.VIEW" android:data="aiusage://show/Settings" android:targetClass="aiusage.widget.MainActivity" android:targetPackage="aiusage.widget" />
+    </shortcut>
+</shortcuts>

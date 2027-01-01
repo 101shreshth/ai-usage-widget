@@ -2,4 +2,8 @@
 <resources>
     <string name="app">AI Usage</string>
     <string name="about">Your AI limits, tokens, credits and costs, sent by the widget on your PC</string>
+    <string name="tokens">Tokens</string>
+    <string name="credits">Credits</string>
+    <string name="costs">API costs</string>
+    <string name="settings">Settings</string>
 </resources>

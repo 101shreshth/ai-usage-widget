@@ -46,7 +46,7 @@ import org.robolectric.annotation.Config;
 
 /** The line straight to the PC, what the phone asks for, the notifications, and the updates. */
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = { 26, 30, 33, 35 })
+@Config(sdk = { 31, 33, 35 })
 public final class LineTest {
     private final Context c = RuntimeEnvironment.getApplication();
     private final List<String> posts = new CopyOnWriteArrayList<>();

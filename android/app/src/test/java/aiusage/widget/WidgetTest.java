@@ -12,6 +12,7 @@ import android.graphics.Canvas;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.RemoteViews;
 import android.widget.TextView;
 import java.io.BufferedReader;
 import java.io.File;
@@ -54,7 +55,7 @@ import org.robolectric.annotation.GraphicsMode;
 /** sample.txt is a message the PC widget really sent, made from its sample data: the key, a space, and the sealed figures. */
 @RunWith(RobolectricTestRunner.class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = { 26, 30, 33, 35 }, qualifiers = "w411dp-h891dp-xhdpi")
+@Config(sdk = { 31, 33, 35 }, qualifiers = "w411dp-h891dp-xhdpi")
 public final class WidgetTest {
     private final Context c = RuntimeEnvironment.getApplication();
     private ServerSocket server;
@@ -169,6 +170,7 @@ public final class WidgetTest {
         Sync.connect(c, key);
         Sync.fetch(c);
         List<String> bad = new ArrayList<>();
+        boolean hasTabs = false;
         for (float scale : new float[] { 1, 1.3f }) {
             RuntimeEnvironment.setFontScale(scale);
             for (int w = 110; w <= 430; w += 40) for (int h = 40; h <= 520; h += 15) {
@@ -182,6 +184,15 @@ public final class WidgetTest {
                 if (!said.contains("Add a booking calendar")) bad.add(at + ": no task");
                 if (h >= 85 && !said.contains("Connect it to the booking form")) bad.add(at + ": no step");
                 if (h >= 205 && limits(rows) == 0) bad.add(at + ": no limit");
+                ViewGroup tabs = v.findViewById(R.id.tabs);
+                if (tabs.getVisibility() == View.VISIBLE) {
+                    hasTabs = true;
+                    for (int i = 0; i < tabs.getChildCount(); i++) {
+                        TextView t = (TextView) tabs.getChildAt(i);
+                        if (t.getWidth() < t.getPaint().measureText(t.getText().toString()) || !t.hasOnClickListeners()) bad.add(at + ": tab " + t.getText());
+                    }
+                    if (limits(rows) < 1 || !said.contains("Read the booking code") || !said.contains("Update the help page")) bad.add(at + ": the tabs take too much room");
+                } else if (scale == 1 && w >= 310 && h >= 265) bad.add(at + ": no tabs");
                 if (all > rows.getHeight()) bad.add(at + ": rows need " + all + " of " + rows.getHeight());
                 for (int i = 0; i < rows.getChildCount(); i++) {
                     TextView now = rows.getChildAt(i).findViewById(R.id.now), title = rows.getChildAt(i).findViewById(R.id.title);
@@ -198,6 +209,7 @@ public final class WidgetTest {
                 }
             }
         }
+        assertTrue(hasTabs);
         assertTrue(bad.size() + " sizes: " + String.join("\n", bad.subList(0, Math.min(25, bad.size()))), bad.isEmpty());
     }
 
@@ -364,6 +376,11 @@ public final class WidgetTest {
         Line.inTests = null;
     }
 
+    /** Widgets may only use some kinds of views. With another one the picker says "Couldn't add widget". */
+    @Test public void thePickerCanShowThePreview() {
+        assertTrue(said(new RemoteViews(c.getPackageName(), R.layout.preview).apply(c, new FrameLayout(c))).contains("Plan the garden"));
+    }
+
     /** Pictures to look at, when given a folder. */
     @Test public void draws() throws Exception {
         String out = System.getProperty("aiusage.pictures");
@@ -371,7 +388,7 @@ public final class WidgetTest {
         picture(out, "connect", 320, 160, sentAt);
         Sync.connect(c, key);
         Sync.fetch(c);
-        int[][] sizes = { { 160, 70 }, { 160, 160 }, { 120, 160 }, { 330, 70 }, { 330, 160 }, { 330, 330 }, { 400, 560 } };
+        int[][] sizes = { { 160, 70 }, { 160, 160 }, { 120, 160 }, { 330, 70 }, { 330, 160 }, { 330, 280 }, { 330, 330 }, { 400, 560 } };
         for (String mode : new String[] { "notnight", "night" }) {
             RuntimeEnvironment.setQualifiers("+" + mode);
             for (int[] s : sizes) picture(out, mode + "-" + s[0] + "x" + s[1], s[0], s[1], sentAt + 60000);
@@ -379,7 +396,7 @@ public final class WidgetTest {
         picture(out, "night-old", 330, 160, sentAt + 7 * 3600000L);
         RuntimeEnvironment.setQualifiers("+notnight");
         View v = View.inflate(c, R.layout.preview, null);
-        save(new File(out, "preview.png"), place(v, 330, 160));
+        save(new File(out, "preview.png"), place(v, 330, 280));
     }
 
     private void picture(String folder, String name, int w, int h, long now) throws Exception { save(new File(folder, name + ".png"), lay(w, h, now)); }

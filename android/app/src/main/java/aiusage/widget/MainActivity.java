@@ -40,7 +40,8 @@ public final class MainActivity extends Activity {
     static volatile boolean isOpen;
     private FrameLayout frame;
     private WebView page; // null when this phone can't show it: see plain
-    private boolean wasGone;
+    private boolean wasGone, isReady; // ready: the page has run
+    private String part; // what was tapped on the widget, until the page shows it: a service, or nothing for the top
     private volatile String problem; // what went wrong with an update
 
     @Override protected void onCreate(Bundle saved) {
@@ -62,6 +63,7 @@ public final class MainActivity extends Activity {
 
     private void show() {
         frame.removeAllViews();
+        isReady = false;
         try {
             page = new WebView(this);
             page.setBackgroundColor(0);
@@ -140,6 +142,13 @@ public final class MainActivity extends Activity {
         refresh();
         Live.start(this);
         news();
+        showPart();
+    }
+
+    private void showPart() {
+        if (!isReady || part == null) return;
+        tell("window.reveal && reveal(" + JSONObject.quote(part) + ")");
+        part = null;
     }
 
     @Override protected void onPause() {
@@ -169,7 +178,9 @@ public final class MainActivity extends Activity {
     /** "Show as a widget" on the page in the browser opens aiusage://connect/ and the key. */
     private void take(Intent i) {
         Uri u = i == null ? null : i.getData();
-        if (u == null || !"aiusage".equals(u.getScheme()) || !"connect".equals(u.getHost())) return;
+        if (u == null || !"aiusage".equals(u.getScheme())) return;
+        if ("show".equals(u.getHost())) part = u.getLastPathSegment() == null ? "" : u.getLastPathSegment();
+        if (!"connect".equals(u.getHost())) return;
         String key = u.getLastPathSegment(), old = Sync.key(this);
         if (!Seal.isKey(key)) return;
         if (asked != null) asked.dismiss(); // the link was opened again
@@ -283,7 +294,7 @@ public final class MainActivity extends Activity {
     private final class Client extends WebViewClient {
         /** An old WebView can't read the page's script, and would show an empty page. */
         @Override public void onPageFinished(WebView v, String url) {
-            v.evaluateJavascript("!!window.news && !!document.getElementById('main').firstChild", ok -> { if (v == page && !"true".equals(ok)) plain(); });
+            v.evaluateJavascript("!!window.news && !!document.getElementById('main').firstChild", ok -> { if (v != page) return; isReady = "true".equals(ok); if (isReady) showPart(); else plain(); });
         }
 
         /** Android may take the page's memory back. Without this, it closes the whole app. */

@@ -34,7 +34,7 @@ import org.json.JSONObject;
 public final class Widget extends AppWidgetProvider {
     private static final String LOOK = "aiusage.widget.LOOK", COUNT = "aiusage.widget.COUNT";
     private static final int PLUS = 40; // the + of a counter, in dp
-    private static final int TOP = 36, BAR = 12, LINE = 9; // the line with the task or the answer, the bar of steps, and the line below them, in dp
+    private static final int TOP = 36, BAR = 12, LINE = 9, TABS = 32; // the line with the task or the answer, the bar of steps, the line below them, and what opens a part of the page, in dp
     private static final int MOST_STEPS = 8; // as on the PC
     private static final int[] BARS = { R.drawable.bar_s0, R.drawable.bar_s1, R.drawable.bar_s2, R.drawable.bar_s3, R.drawable.bar_s4, R.drawable.bar_s5, R.drawable.bar_s6, R.drawable.bar_s7 };
     private static final int[] DOTS = { R.drawable.dot_s0, R.drawable.dot_s1, R.drawable.dot_s2, R.drawable.dot_s3, R.drawable.dot_s4, R.drawable.dot_s5, R.drawable.dot_s6, R.drawable.dot_s7 };
@@ -143,6 +143,10 @@ public final class Widget extends AppWidgetProvider {
         v.removeAllViews(R.id.rows);
         v.setInt(R.id.rows, "setGravity", hasTop ? Gravity.TOP : Gravity.CENTER_VERTICAL);
         int left = room - (hasTop ? TOP : 0), shown = 0;
+        // Only where it costs little: a task keeps its steps and a limit, and without one there is room for four
+        boolean hasTabs = hasTop && !isSlim && left - TABS >= (task == null ? 4 * line : (task.count > 0 ? BAR + LINE + (Math.min(task.steps.size(), MOST_STEPS) + 1) * step : 0) + line) && addTabs(c, v, f, inside);
+        v.setViewVisibility(R.id.tabs, hasTabs ? View.VISIBLE : View.GONE);
+        if (hasTabs) left -= TABS;
         if (task != null) {
             if (!hasTop) { v.addView(R.id.rows, task(c, task, old != null ? old : status(c, task, now, isSlim), inside)); left -= other; }
             else if (isSlim) { v.addView(R.id.rows, step(c, 0, doing, false, 1)); left -= step; }
@@ -156,6 +160,24 @@ public final class Widget extends AppWidgetProvider {
         if (shown > 0 && !rows.isEmpty() && left - rows.size() * line >= LINE) v.addView(R.id.rows, new RemoteViews(c.getPackageName(), R.layout.line));
         for (Figures.Row r : rows) v.addView(R.id.rows, row(c, r, inside, !isSlim, rows.stream().filter(x -> x.name.equals(r.name)).count() > 1));
         return v;
+    }
+
+    /** Tokens, credits, API costs and the settings, each one tap away. False when they don't fit side by side. */
+    private static boolean addTabs(Context c, RemoteViews v, Figures f, int width) throws JSONException {
+        List<String> parts = f.parts();
+        v.removeAllViews(R.id.tabs);
+        if (parts.isEmpty()) return false;
+        parts.add("Settings");
+        float wide = 0;
+        for (String p : parts) wide += wide(c, p, 13, false) + 12;
+        if (wide > width) return false;
+        for (String p : parts) {
+            RemoteViews tab = new RemoteViews(c.getPackageName(), R.layout.tab);
+            tab.setTextViewText(R.id.tab, p);
+            tab.setOnClickPendingIntent(R.id.tab, open(c, p));
+            v.addView(R.id.tabs, tab);
+        }
+        return true;
     }
 
     /** "Step 3 of 5", "Needs you", "since 14:11" or "finished 14:25". */
@@ -266,6 +288,7 @@ public final class Widget extends AppWidgetProvider {
         if (r.state != null) said.add(word(r.state));
         if (!note.isEmpty()) said.add(note);
         v.setContentDescription(R.id.row, String.join(", ", said));
+        v.setOnClickPendingIntent(R.id.row, open(c, r.name.startsWith("Tokens") ? "Tokens" : r.name));
         return v;
     }
 
@@ -297,7 +320,10 @@ public final class Widget extends AppWidgetProvider {
         return v;
     }
 
-    static PendingIntent open(Context c) {
-        return PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    static PendingIntent open(Context c) { return open(c, ""); }
+
+    /** Opens the page at a service, or at the top, where the task is. */
+    private static PendingIntent open(Context c, String name) {
+        return PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class).setAction(Intent.ACTION_VIEW).setData(new Uri.Builder().scheme("aiusage").authority("show").appendPath(name).build()), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 }

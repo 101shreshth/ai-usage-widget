@@ -10,7 +10,7 @@
     <RootNamespace>AiUsage</RootNamespace>
     <Product>AI Usage</Product>
     <AssemblyTitle>AI Usage</AssemblyTitle>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <Description>A Windows desktop widget for AI limits, credits and API costs.</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

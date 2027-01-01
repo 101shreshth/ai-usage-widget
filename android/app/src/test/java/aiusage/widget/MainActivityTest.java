@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAlertDialog;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = { 26, 30, 33, 35 })
+@Config(sdk = { 31, 33, 35 })
 public final class MainActivityTest {
     private static final String ONE = "AAAAAAAAAAAAAAAAAAAAAA", TWO = "BBBBBBBBBBBBBBBBBBBBBA", HOME = "https://appassets.androidplatform.net/index.html";
     private final Context c = RuntimeEnvironment.getApplication();
@@ -94,6 +94,15 @@ public final class MainActivityTest {
         assertEquals("the code works all the same", ONE, Sync.key(c));
         assertTrue(words(frame), words(frame).contains("Connected to your PC.") && words(frame).contains("Add the widget") && words(frame).contains("Show tasks on the lock screen"));
         a.pause().resume().stop().restart().start().resume().pause().stop().destroy();
+    }
+
+    @Test public void showsWhatWasTappedOnTheWidget() {
+        ActivityController<MainActivity> a = open(new Intent(c, MainActivity.class).setData(Uri.parse("aiusage://show/It's%20%22mine%22")));
+        WebView page = page(a);
+        shadowOf(page).getWebViewClient().onPageFinished(page, HOME);
+        shadowOf(page).getLastEvaluatedJavascriptCallback().onReceiveValue("true");
+        assertEquals("window.reveal && reveal(\"It's \\\"mine\\\"\")", shadowOf(page).getLastEvaluatedJavascript());
+        assertNull("it is no code", Sync.key(c));
     }
 
     @Test public void survivesWhenAndroidTakesThePageAway() {

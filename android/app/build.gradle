@@ -4,7 +4,7 @@ android {
     namespace 'aiusage.widget'
     compileSdk 35
     buildToolsVersion '35.0.0'
-    defaultConfig { applicationId 'aiusage.widget'; minSdk 26; targetSdk 35; versionCode 10400; versionName '1.4.0' }
+    defaultConfig { applicationId 'aiusage.widget'; minSdk 26; targetSdk 35; versionCode 10401; versionName '1.4.1' }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     // The app shows the same page as the website, from a copy inside the app.
     sourceSets { main { assets.srcDirs = ['../../docs/phone'] } }

@@ -98,6 +98,16 @@ final class Figures {
         return tasks;
     }
 
+    /** The parts of the page below the limits, named as there. */
+    List<String> parts() throws JSONException {
+        List<String> parts = new ArrayList<>();
+        JSONObject tokens = all.optJSONObject("tokens");
+        if (tokens != null && !list(tokens, "series").isEmpty()) parts.add("Tokens");
+        for (String[] p : new String[][] { { "credits", "Credits" }, { "costs", "API costs" } })
+            for (JSONObject v : list(all, "services")) if (p[0].equals(v.optString("kind")) && !parts.contains(p[1])) parts.add(p[1]);
+        return parts;
+    }
+
     List<Told> told() throws JSONException {
         List<Told> out = new ArrayList<>();
         for (JSONObject o : list(all, "told")) {

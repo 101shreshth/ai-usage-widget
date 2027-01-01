@@ -186,7 +186,8 @@ public sealed class LinkWindow : Window
                 add.Content = "Checking…";
                 var result = await Links.Read(link);
                 if (!IsLoaded) return;
-                if (result.IsProblem) wrong = result.Note ?? "That didn't work.";
+                // A sign-in that worked is kept when only the reading failed. The widget says so and tries again by itself.
+                if (result.IsProblem && (result.IsRefused || _kind.Kind != LinkKind.Higgsfield)) wrong = result.Note ?? "That didn't work.";
             }
             if (wrong is not null)
             {

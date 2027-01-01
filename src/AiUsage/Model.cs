@@ -45,6 +45,8 @@ public sealed class ProviderView
     public string? Headline;
     public string? Note;
     public bool IsProblem;
+    /// <summary>The service refused the key or sign-in, so trying again won't help.</summary>
+    public bool IsRefused;
     public LinkConfig? Link;
     public Tab Tab;
     /// <summary>The one figure that matters most, such as "32.95" with the unit "credits left".</summary>

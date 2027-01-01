@@ -154,7 +154,7 @@ public static class Higgsfield
         (_, chat) = await Call(s, null, 1, "initialize", new { protocolVersion = "2025-06-18", capabilities = new { }, clientInfo = new { name = "ai-usage-widget", version = Setup.Version } });
         await Call(s, chat, null, "notifications/initialized", new { });
 
-        var balance = await Tool(s, chat, 2, "balance", new { });
+        var balance = await Tool(s, chat, 2, "balance", new { }, "credits") ?? throw new LinkException("Higgsfield's reply wasn't in the expected format.");
         Links.CreditsLeft(c, v, Links.Number(balance, "credits") ?? throw new LinkException("Higgsfield's reply wasn't in the expected format."));
         string plan = Links.Text(balance, "subscription_plan_type") ?? "";
         if (plan.Length > 0) v.Plan = char.ToUpperInvariant(plan[0]) + plan[1..].Replace('_', ' ');
@@ -163,8 +163,9 @@ public static class Higgsfield
         double? cursor = null;
         for (int page = 0; page < 10; page++)
         {
-            var d = await Tool(s, chat, 3 + page, "transactions", cursor is null ? new { size = 100 } : new { size = 100, cursor = (long)cursor });
-            var items = d.GetProperty("items").EnumerateArray().ToList();
+            // The balance is what matters most, so it is still shown when the list can't be read.
+            if (await Tool(s, chat, 3 + page, "transactions", cursor is null ? new { size = 100 } : new { size = 100, cursor = (long)cursor }, "items") is not { } d) break;
+            var items = Links.Items(d, "items").ToList();
             foreach (var i in items)
                 if (Links.Text(i, "action") is "spend" or "refund" && DateTimeOffset.TryParse(Links.Text(i, "created_at"), CultureInfo.InvariantCulture, out var at) && at >= from)
                     v.Uses.Add(new UseRec(at, Links.Text(i, "display_name") ?? "Other", -(Links.Number(i, "credits") ?? 0)));
@@ -173,15 +174,33 @@ public static class Higgsfield
         }
     }
 
-    /// <summary>A tool answers with JSON as text.</summary>
-    private static async Task<JsonElement> Tool(Session s, string? chat, int id, string name, object args)
+    /// <summary>
+    /// A tool answers with an object apart from the text, with JSON as text, or with both. The text may also be a
+    /// sentence, or have one after the JSON. Returns the object that has the field asked for, or null.
+    /// </summary>
+    private static async Task<JsonElement?> Tool(Session s, string? chat, int id, string name, object args, string field)
     {
         var (d, _) = await Call(s, chat, id, "tools/call", new { name, arguments = args });
-        string text = d.GetProperty("result").GetProperty("content").EnumerateArray().Select(p => Links.Text(p, "text")).FirstOrDefault(t => t is { Length: > 0 })
-            ?? throw new LinkException("Higgsfield's reply wasn't in the expected format.");
-        if (d.GetProperty("result").TryGetProperty("isError", out var bad) && bad.ValueKind == JsonValueKind.True) throw new LinkException("Higgsfield couldn't read your credits just now. It will try again.");
-        using var doc = JsonDocument.Parse(text);
-        return doc.RootElement.Clone();
+        var result = d.GetProperty("result");
+        if (result.TryGetProperty("isError", out var bad) && bad.ValueKind == JsonValueKind.True) throw new LinkException("Higgsfield couldn't read your credits just now. It will try again.");
+        var found = new List<JsonElement?>();
+        if (result.TryGetProperty("structuredContent", out var apart)) found.Add(apart);
+        found.AddRange(Links.Items(result, "content").Select(p => FirstObject(Links.Text(p, "text"))));
+        return found.FirstOrDefault(o => o is { ValueKind: JsonValueKind.Object } x && x.TryGetProperty(field, out _));
+    }
+
+    /// <summary>The first JSON object in a text, whatever stands before or after it.</summary>
+    private static JsonElement? FirstObject(string? text)
+    {
+        int at = text?.IndexOf('{') ?? -1;
+        if (at < 0) return null;
+        try
+        {
+            var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(text![at..]));
+            using var doc = JsonDocument.ParseValue(ref reader);
+            return doc.RootElement.Clone();
+        }
+        catch (JsonException) { return null; }
     }
 
     private static async Task<(JsonElement Reply, string? Chat)> Call(Session s, string? chat, int? id, string method, object args)
@@ -204,13 +223,16 @@ public static class Higgsfield
 
         using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(limit.Token), Encoding.UTF8);
         var data = new StringBuilder();
-        while (await reader.ReadLineAsync(limit.Token) is { } line)
+        while (true)
         {
-            if (line.StartsWith("data:", StringComparison.Ordinal)) { data.Append(line.AsSpan(5).TrimStart()).Append('\n'); continue; }
-            if (line.Length > 0 || data.Length == 0) continue;
-            using var doc = JsonDocument.Parse(data.ToString());
+            string? line = await reader.ReadLineAsync(limit.Token);
+            if (line?.StartsWith("data:", StringComparison.Ordinal) == true) { data.Append(line.AsSpan(5).TrimStart()).Append('\n'); continue; }
+            if (line?.Length > 0) continue;
+            // An event ends with an empty line or with the reply. Some are empty, or are about something else.
+            var d = FirstObject(data.ToString());
             data.Clear();
-            if (Links.Number(doc.RootElement, "id") == id) return (Checked(doc.RootElement.Clone()), chat);
+            if (d is { } reply && Links.Number(reply, "id") == id) return (Checked(reply), chat);
+            if (line is null) break;
         }
         throw new LinkException("Higgsfield's reply wasn't in the expected format.");
     }

@@ -125,7 +125,7 @@ public static partial class Links
                 case LinkKind.Deepgram: await Deepgram(c, v); break;
             }
         }
-        catch (LinkException e) { (v.Note, v.IsProblem) = (e.Message, true); }
+        catch (LinkException e) { (v.Note, v.IsProblem, v.IsRefused) = (e.Message, true, e.IsRefused); }
         catch (HttpRequestException) { (v.Note, v.IsProblem) = ("Couldn't connect. Check your internet connection.", true); }
         catch (OperationCanceledException) { (v.Note, v.IsProblem) = ("No answer after 20 seconds. It will try again.", true); }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or KeyNotFoundException)

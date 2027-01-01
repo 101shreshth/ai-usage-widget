@@ -368,10 +368,10 @@
     const close = button(isAndroid ? 'Not now' : 'Got it', () => { kept.set('tip', '1'); if (location.hash) history.replaceState(null, '', location.pathname); draw(); }, 'quiet');
     if (!isAndroid) return h('section.tip', h('p', h('b', 'Keep this on your home screen'), h('br'), h('span.soft', isApple ? 'Tap Share, then Add to Home Screen. Open it there, and it can also notify you.' : 'Tap ⋮, then Add to Home screen.')), close);
     const get = h('a.main', 'Get the app'), open = h('a', 'Open it'), got = location.hash === '#open' || kept.get('got');
-    get.href = project + 'releases/download/v1.4.0/AiUsage-Android.apk';
+    get.href = project + 'releases/download/v1.4.1/AiUsage-Android.apk';
     get.onclick = () => { kept.set('got', '1'); setTimeout(draw, 800); };
     // Opens the app with the key. A phone without the app goes to the guide instead, and the key stays here.
-    open.href = `intent://connect/${key}#Intent;scheme=aiusage;package=aiusage.widget;S.browser_fallback_url=${encodeURIComponent(project + 'blob/v1.4.0/docs/phone.md#android-widget')};end`;
+    open.href = `intent://connect/${key}#Intent;scheme=aiusage;package=aiusage.widget;S.browser_fallback_url=${encodeURIComponent(project + 'blob/v1.4.1/docs/phone.md#android-widget')};end`;
     if (got) { get.className = ''; get.textContent = 'Get it again'; open.className = 'main'; }
     return h('section.tip.wide', h('p', h('b', got ? 'Now connect the app' : 'Get the live widget'), h('br'), h('span.soft', got ? 'Once it is installed, tap Open it. There is nothing to type.' : 'Your tasks and limits on your home screen, and on your lock screen while a task runs. Android asks once whether your browser may install it.')), h('div', got ? [open, get] : [get, open], close));
   }

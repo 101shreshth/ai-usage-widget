@@ -18,7 +18,14 @@ public sealed class Hub
     private readonly Dictionary<string, ProviderView> _linkViews = new();
     private readonly Dictionary<string, List<UsageRec>> _linkTokens = new();
     private DateTimeOffset _linksReadAt;
+    private DateTime _linksSavedAt;
     private bool _busy;
+
+    /// <summary>Colors for links, in order. Claude has 1 and Codex has 2.</summary>
+    private static readonly int[] Colors = { 3, 4, 5, 6, 7, 0, 1, 2 };
+
+    public const string NeedsPlugin = "To see your limits, add a small plugin: run this once in a terminal, then send a message in Claude Code.";
+    public const string PluginCommand = "claude plugin install usage-bridge --marketplace " + Setup.Repo;
 
     public List<LinkConfig> LinkList { get; private set; } = new();
     public List<ProviderView> Views { get; private set; } = new();
@@ -29,6 +36,8 @@ public sealed class Hub
 
     public event Action? Changed;
     public event Action? TasksChanged;
+
+    public Hub() => Higgsfield.Renewed = SaveChanged;
 
     /// <summary>Looks at what Claude Code and Codex are doing. Cheap enough to run every two seconds.</summary>
     public async Task Watch(bool isOn)
@@ -48,7 +57,7 @@ public sealed class Hub
 
     public async Task Start()
     {
-        LinkList = Links.Load();
+        LoadLinks();
         await Task.Run(_store.Load);
         Build();
         Changed?.Invoke();
@@ -63,12 +72,9 @@ public sealed class Hub
         {
             await Task.Run(_store.Scan);
             bool due = everything || DateTimeOffset.Now - _linksReadAt >= LinkEvery;
-            foreach (var link in LinkList.ToList())
-            {
-                bool isLocal = link.Kind == LinkKind.Counter || (link.Kind == LinkKind.Feed && link.Source?.StartsWith("http", StringComparison.OrdinalIgnoreCase) != true);
-                if (due || isLocal) await ReadLink(link);
-            }
+            await Task.WhenAll(LinkList.Where(l => due || IsLocal(l)).ToList().Select(ReadLink));
             if (due) _linksReadAt = DateTimeOffset.Now;
+            SaveChanged();
             Ready = true;
             UpdatedAt = DateTimeOffset.Now;
             Build();
@@ -77,17 +83,84 @@ public sealed class Hub
         Changed?.Invoke();
     }
 
+    private static bool IsLocal(LinkConfig l) =>
+        l.Kind is LinkKind.Counter or LinkKind.WisprFlow || (l.Kind == LinkKind.Feed && l.Source?.StartsWith("http", StringComparison.OrdinalIgnoreCase) != true);
+
     private async Task ReadLink(LinkConfig link)
     {
         var tokens = new List<UsageRec>();
-        _linkViews[link.Id] = await Links.Read(link, tokens);
+        var v = await Links.Read(link, tokens);
+        // A short break in the connection should not wipe the last good figures.
+        if (v.IsProblem && v.Big is null && _linkViews.TryGetValue(link.Id, out var old) && (old.Big is not null || old.Limits.Count > 0))
+        {
+            (old.Note, old.IsProblem) = (v.Note, true);
+            return;
+        }
+        _linkViews[link.Id] = v;
         _linkTokens[link.Id] = tokens;
+    }
+
+    private void SaveChanged()
+    {
+        if (!LinkList.Any(l => l.IsChanged)) return;
+        Sync();
+        foreach (var l in LinkList) l.IsChanged = false;
+        Save();
+    }
+
+    private void Save()
+    {
+        if (Paths.ReadOnly) return;
+        Links.Save(LinkList);
+        _linksSavedAt = File.GetLastWriteTimeUtc(Paths.Links);
+    }
+
+    /// <summary>
+    /// Takes over links that another copy of this app added or removed, such as the --add command. Links that are
+    /// already here stay the same objects, because one of them may be in the middle of renewing its sign-in.
+    /// </summary>
+    private bool Sync()
+    {
+        if (!File.Exists(Paths.Links) || File.GetLastWriteTimeUtc(Paths.Links) is var at && at == _linksSavedAt || Links.TryLoad() is not { } file) return false;
+        _linksSavedAt = at;
+        var ids = file.Select(l => l.Id).ToHashSet();
+        int before = LinkList.Count;
+        foreach (var l in LinkList.Where(l => !ids.Contains(l.Id)).ToList()) Forget(l);
+        bool isChanged = LinkList.Count != before;
+        foreach (var l in file.Where(l => LinkList.All(x => x.Id != l.Id))) { LinkList.Add(l); isChanged = true; }
+        return isChanged;
+    }
+
+    private void Forget(LinkConfig link)
+    {
+        LinkList.RemoveAll(l => l.Id == link.Id);
+        _linkViews.Remove(link.Id);
+        _linkTokens.Remove(link.Id);
+    }
+
+    public async Task Reload()
+    {
+        if (!Ready || !Sync()) return;
+        Build();
+        Changed?.Invoke();
+        await Task.WhenAll(LinkList.Where(l => !_linkViews.ContainsKey(l.Id)).ToList().Select(ReadLink));
+        SaveChanged();
+        Build();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Reads only the list of links, for a window that opens by itself.</summary>
+    public void LoadLinks()
+    {
+        LinkList = Links.Load();
+        if (File.Exists(Paths.Links)) _linksSavedAt = File.GetLastWriteTimeUtc(Paths.Links);
     }
 
     public async Task AddLink(LinkConfig link)
     {
+        Sync();
         LinkList.Add(link);
-        Links.Save(LinkList);
+        Save();
         await ReadLink(link);
         Build();
         Changed?.Invoke();
@@ -95,21 +168,21 @@ public sealed class Hub
 
     public void RemoveLink(LinkConfig link)
     {
-        LinkList.Remove(link);
-        _linkViews.Remove(link.Id);
-        _linkTokens.Remove(link.Id);
-        Links.Save(LinkList);
+        Sync();
+        Forget(link);
+        Save();
         Build();
         Changed?.Invoke();
     }
 
     public async Task Tap(LinkConfig link, int change)
     {
+        Sync();
         if (change > 0) link.Taps.Add(DateTimeOffset.Now.ToUnixTimeSeconds());
         else if (link.Taps.Count > 0) link.Taps.RemoveAt(link.Taps.Count - 1);
         long old = DateTimeOffset.Now.AddDays(-40).ToUnixTimeSeconds();
         link.Taps.RemoveAll(t => t < old);
-        Links.Save(LinkList);
+        Save();
         await ReadLink(link);
         Build();
         Changed?.Invoke();
@@ -130,12 +203,14 @@ public sealed class Hub
         var now = DateTimeOffset.Now;
         if (Claude(now) is { } claude) views.Add(claude);
         if (Codex(now) is { } codex) views.Add(codex);
-        int slot = 3;
+        int count = 0;
         foreach (var link in LinkList)
         {
-            var v = _linkViews.TryGetValue(link.Id, out var known) ? known : new ProviderView { Id = link.Id, Name = link.Name, Link = link, Headline = "Reading…" };
-            v.Slot = slot <= 7 ? slot : slot == 8 ? 0 : -1;
-            slot++;
+            var v = _linkViews.TryGetValue(link.Id, out var known) ? known : new ProviderView { Id = link.Id, Name = link.Name, Link = link, Tab = KindInfo.Of(link.Kind).Tab, Headline = "Reading…" };
+            // The first six have a color to themselves. After that, a color is only unique within its tab.
+            var used = views.Where(x => x.Tab == v.Tab).Select(x => x.Slot).ToHashSet();
+            v.Slot = count < 6 ? Colors[count] : Colors.FirstOrDefault(s => !used.Contains(s), -1);
+            count++;
             views.Add(v);
         }
         Views = views;
@@ -172,7 +247,7 @@ public sealed class Hub
             catch (Exception e) when (e is IOException or JsonException or KeyNotFoundException or InvalidOperationException or FormatException) { v.Limits.Clear(); }
         }
         Expire(v, now, "Claude");
-        if (v.Limits.Count == 0) v.Note = "To see your limits, install the usage-bridge plugin (steps are in the README), then send a message in Claude Code.";
+        if (v.Limits.Count == 0) v.Note = NeedsPlugin;
         return v;
     }
 

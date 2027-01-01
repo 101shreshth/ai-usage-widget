@@ -14,7 +14,7 @@ jobs:
   build:
     runs-on: windows-latest
     permissions:
-      contents: write # to attach the zip to a release
+      contents: write # to attach the files to a release
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -25,7 +25,7 @@ jobs:
         run: >
           dotnet publish src/AiUsage/AiUsage.csproj -c Release -r win-x64 --self-contained -o out
           -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true -p:DebugType=none
+          -p:DebugType=none
 
       - name: Check that it runs, with sample data
         shell: pwsh
@@ -37,6 +37,28 @@ jobs:
           if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'The widget did not finish in 90 seconds.' }
           if ((Get-Item "$env:RUNNER_TEMP/widget.png").Length -lt 20000) { throw 'The picture looks empty.' }
 
+      - name: Check that it installs and can be removed
+        shell: pwsh
+        run: |
+          Copy-Item out/AiUsage.exe AiUsage-Setup.exe
+          $env:AI_USAGE_HOME = "$env:RUNNER_TEMP/install"
+          $env:AI_USAGE_DATA = "$env:RUNNER_TEMP/install/.ai-usage"
+          $app = "$env:AI_USAGE_DATA/app/AiUsage.exe"
+          function Invoke-App($file, $list) {
+            $p = Start-Process $file -ArgumentList $list -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw "$list did not finish in 90 seconds." }
+            if ($p.ExitCode -ne 0) { throw "$list ended with code $($p.ExitCode)." }
+          }
+          Invoke-App ./AiUsage-Setup.exe @('--install', '--quiet')
+          Start-Sleep 8
+          Invoke-App $app @('--status', "$env:RUNNER_TEMP/status.json")
+          $status = Get-Content "$env:RUNNER_TEMP/status.json" -Raw | ConvertFrom-Json
+          $status | ConvertTo-Json -Depth 4
+          if (-not $status.isRunning -or $status.installedVersion -ne $status.version) { throw 'The installed app is not running.' }
+          Invoke-App $app @('--uninstall', '--quiet')
+          Start-Sleep 6
+          if (Test-Path $app) { throw 'The app was not removed.' }
+
       - name: Zip
         shell: pwsh
         run: |
@@ -47,6 +69,7 @@ jobs:
         with:
           name: AiUsage-win-x64
           path: |
+            AiUsage-Setup.exe
             AiUsage-win-x64.zip
             ${{ runner.temp }}/widget.png
 
@@ -56,4 +79,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload $env:TAG AiUsage-win-x64.zip --clobber
+        run: |
+          # Files that were tested and attached by hand stay as they are.
+          $has = (gh release view $env:TAG --json assets | ConvertFrom-Json).assets.name
+          foreach ($file in 'AiUsage-Setup.exe', 'AiUsage-win-x64.zip') { if ($has -notcontains $file) { gh release upload $env:TAG $file } }

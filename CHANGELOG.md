@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+- New: a Credits tab for Higgsfield, Wispr Flow, ElevenLabs, HeyGen and Runway
+- New: an API costs tab with daily spending for the Higgsfield, OpenAI, Claude and fal APIs, and balances for OpenRouter, DeepSeek and Deepgram
+- New: the app updates itself, which can be turned off in the menu
+- New: a proper installer, and an entry in Windows to remove it
+- New: a guide that lets an AI assistant set everything up
+- New: usage files can hold credits and spending
+- A service that can't be reached for a moment keeps its last figures
+
 ## 1.1.0
 
 - New: the task Claude Code or Codex is working on, with its steps, and a sign when it needs you

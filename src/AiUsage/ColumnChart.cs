@@ -24,6 +24,8 @@ public sealed class ColumnChart : FrameworkElement
 
     public ColumnChart() { Height = 112; Focusable = false; }
 
+    public Func<double, string> Format { get; init; } = Fmt.Tokens;
+
     public void Set(IReadOnlyList<Bucket> buckets, IReadOnlyList<string> brushKeys)
     {
         (_buckets, _brushKeys) = (buckets, brushKeys);
@@ -50,7 +52,7 @@ public sealed class ColumnChart : FrameworkElement
         if (max > 0)
         {
             dc.DrawLine(grid, new Point(0, TopRoom + .5), new Point(w, TopRoom + .5));
-            dc.DrawText(Text(Fmt.Tokens(max)), new Point(0, 0));
+            dc.DrawText(Text(Format(max)), new Point(0, 0));
         }
 
         int every = Math.Max(1, (int)Math.Ceiling(_buckets.Count / 7.0));

@@ -15,7 +15,7 @@ using Forms = System.Windows.Forms;
 
 namespace AiUsage;
 
-public sealed class MainWindow : Window
+public sealed partial class MainWindow : Window
 {
     // Chrome is the shadow margin and border around the content.
     private const double Chrome = 26, Shadow = 12, Narrowest = 330, Widest = 620, Shortest = 150, LowChart = 64, UsualChart = 112, TallChart = 312;
@@ -35,13 +35,17 @@ public sealed class MainWindow : Window
     private DesktopPin? _pin;
     private LinkWindow? _links;
     private bool _isHandling, _wasMoved;
+    private string? _notice;
 
     /// <summary>The user put the widget down where another window then covered it.</summary>
     public event Action? Covered;
 
-    public MainWindow(Hub hub, Settings settings, Action? menu)
+    /// <summary>The user is dragging the widget or filling in a link, so this is no time to restart it.</summary>
+    public bool IsInUse => _isHandling || _links is { IsLoaded: true };
+
+    public MainWindow(Hub hub, Settings settings, Action? menu, string? notice = null)
     {
-        (_hub, _settings, _menu) = (hub, settings, menu);
+        (_hub, _settings, _menu, _notice) = (hub, settings, menu, notice);
         Ui.Frame(this, "AI Usage", Math.Clamp(settings.Width, Narrowest, Widest));
         ShowInTaskbar = false;
         ShowActivated = false;
@@ -269,7 +273,7 @@ public sealed class MainWindow : Window
     public void OpenLinks()
     {
         if (_links is { IsLoaded: true }) { _links.Activate(); return; }
-        _links = new LinkWindow(_hub) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        _links = new LinkWindow(_hub, _settings.Tab) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
         _links.Show();
         _links.Activate();
     }
@@ -281,23 +285,66 @@ public sealed class MainWindow : Window
     public void Render()
     {
         var now = DateTimeOffset.Now;
+        string? focus = IsKeyboardFocusWithin ? (Keyboard.FocusedElement as FrameworkElement)?.Tag as string : null;
         _body.Children.Clear();
         _parts.Clear();
         _chart = null;
         _body.Children.Add(Header(now));
+        if (_notice is not null) _body.Children.Add(Notice(_notice));
+        _body.Children.Add(Tabs());
         RenderTasks();
-        _body.Children.Add(_tasks);
-        foreach (var v in _hub.Views) _body.Children.Add(Card(v, now));
-        if (_hub.Views.Count == 0)
+        var mine = _hub.Views.Where(v => v.Tab == _settings.Tab).ToList();
+        if (_settings.Tab == Tab.Overview) Overview(mine, now);
+        else
         {
-            var empty = Ui.Text(_hub.Ready ? "No LLMs found on this PC yet. Link one with the + button." : "Reading your usage\u2026", 13, "Ink2", wrap: true);
+            foreach (var v in mine) _body.Children.Add(Card(v, now));
+            if (mine.Count == 0) _body.Children.Add(Empty(_settings.Tab));
+            if (_settings.Tab == Tab.Api && Spending(mine) is { } spending) { _parts.Add((spending, 2)); _body.Children.Add(spending); }
+        }
+        Fit();
+        // Drawing again makes new buttons, so whoever uses the keyboard is put back on the same one.
+        if (focus is not null) Dispatcher.BeginInvoke(() => Find(_body, focus)?.Focus(), System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    private static FrameworkElement? Find(DependencyObject from, string tag)
+    {
+        foreach (var child in LogicalTreeHelper.GetChildren(from).OfType<FrameworkElement>())
+            if (child.Tag as string == tag) return child;
+            else if (Find(child, tag) is { } found) return found;
+        return null;
+    }
+
+    private void Overview(List<ProviderView> mine, DateTimeOffset now)
+    {
+        _body.Children.Add(_tasks);
+        foreach (var v in mine) _body.Children.Add(Card(v, now));
+        if (mine.Count == 0)
+        {
+            var empty = Ui.Text(_hub.Ready ? "Claude Code and Codex weren't found on this PC. Link another service with the + button." : "Reading your usage\u2026", 13, "Ink2", wrap: true);
             empty.Margin = new Thickness(0, 14, 0, 4);
             _body.Children.Add(empty);
+        }
+        var others = _hub.Views.Where(v => v.Tab != Tab.Overview && (v.Big is not null || v.IsProblem)).ToList();
+        if (others.Count > 0)
+        {
+            var list = Others(others);
+            _parts.Add((list, 1));
+            _body.Children.Add(list);
         }
         var tokens = Tokens(now);
         _parts.Add((tokens, 2));
         _body.Children.Add(tokens);
-        Fit();
+    }
+
+    /// <summary>Shown after the app updated itself, until it is closed.</summary>
+    private FrameworkElement Notice(string text)
+    {
+        void Close() { _notice = null; Render(); }
+        var see = Ui.Button("What's new", false, () => { Ui.Open(Setup.Page + "/releases/latest"); Close(); });
+        (see.FontSize, see.Padding) = (12, new Thickness(10, 4, 10, 4));
+        var box = new Border { Child = Ui.Split(Ui.Text(text, 12), Ui.Row(see, Ui.IconButton("\uE8BB", "Close this note", Close))), CornerRadius = new CornerRadius(7), Padding = new Thickness(10, 4, 4, 4), Margin = new Thickness(0, 6, 0, 0) };
+        box.SetResourceReference(Border.BackgroundProperty, "Track");
+        return box;
     }
 
     /// <summary>What Claude Code and Codex are working on, the current step and the ones around it.</summary>
@@ -305,7 +352,7 @@ public sealed class MainWindow : Window
     {
         _tasks.Children.Clear();
         _taskParts.Clear();
-        if (!_settings.ShowTasks) return;
+        if (!_settings.ShowTasks || _settings.Tab != Tab.Overview) return;
         var now = DateTimeOffset.Now;
         var list = _hub.Tasks;
         if (list.Count == 0)
@@ -328,8 +375,7 @@ public sealed class MainWindow : Window
             _taskParts.Add((more, 1));
             _tasks.Children.Add(more);
         }
-        var line = new Border { Height = 1, Margin = new Thickness(0, 12, 0, 0) };
-        line.SetResourceReference(Border.BackgroundProperty, "Line");
+        var line = Line(12, 0);
         if (!list.Any(t => t.IsWorking)) _taskParts.Add((line, 1));
         _tasks.Children.Add(line);
     }
@@ -436,7 +482,7 @@ public sealed class MainWindow : Window
         when.Margin = new Thickness(8, 3, 0, 0);
         _sizeButton = Ui.IconButton("\uE70E", "Small size", ToggleSize);
         var buttons = Ui.Row(
-            Ui.IconButton("\uE710", "Link an LLM", OpenLinks),
+            Ui.IconButton("\uE710", "Link a service", OpenLinks),
             Ui.IconButton("\uE72C", "Refresh now", () => _ = _hub.Refresh(true)),
             _sizeButton,
             Ui.IconButton("\uE712", "More options", () => _menu?.Invoke()));
@@ -455,7 +501,7 @@ public sealed class MainWindow : Window
             left.Children.Add(plan);
         }
 
-        double worst = v.Limits.Count > 0 ? v.Limits.Max(l => l.Percent) : 0;
+        double worst = Worst(v);
         FrameworkElement right;
         if (v.Link is { Kind: LinkKind.Counter } counter)
             right = Ui.Row(Ui.IconButton("\uE738", "Take one message off", () => _ = _hub.Tap(counter, -1)), Ui.IconButton("\uE710", "Count one message", () => _ = _hub.Tap(counter, 1))) is var pair ? Shift(pair) : null!;
@@ -471,6 +517,14 @@ public sealed class MainWindow : Window
 
         var card = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         card.Children.Add(Ui.Split(left, right));
+        if (v.Big is not null)
+        {
+            var unit = Ui.Text(v.BigUnit ?? "", 12, "Ink2");
+            unit.Margin = new Thickness(6, 6, 0, 0);
+            var row = Ui.Row(Ui.Text(v.Big, 20, bold: true), unit);
+            row.Margin = new Thickness(0, 2, 0, 0);
+            card.Children.Add(row);
+        }
 
         if (v.Limits.Count > 0)
         {
@@ -488,7 +542,7 @@ public sealed class MainWindow : Window
             card.Children.Add(grid);
         }
 
-        void Line(string? s, bool isProblem = false, int level = 0)
+        void Say(string? s, bool isProblem = false, int level = 0)
         {
             if (string.IsNullOrEmpty(s)) return;
             var t = Ui.Text(s, 12, isProblem ? "Ink" : "Ink2", wrap: true);
@@ -496,10 +550,29 @@ public sealed class MainWindow : Window
             if (level > 0) _parts.Add((t, level));
             card.Children.Add(t);
         }
-        Line(v.Headline);
-        Line(Pace.Sentence(v, now), level: 1);
-        Line(v.Note, v.IsProblem);
+        Say(v.Headline);
+        Say(Pace.Sentence(v, now), level: 1);
+        Say(v.Note, v.IsProblem);
+        if (v.Note == Hub.NeedsPlugin) card.Children.Add(PluginHelp());
+        if (v.Uses.Count > 0) Uses(card, v, now);
         return card;
+    }
+
+    private static FrameworkElement PluginHelp()
+    {
+        var command = Ui.Text(Hub.PluginCommand, 12, wrap: true);
+        command.FontFamily = new FontFamily("Consolas");
+        var box = new Border { Child = command, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 6, 0, 8) };
+        box.SetResourceReference(Border.BackgroundProperty, "Track");
+        Button copy = null!;
+        copy = Ui.Button("Copy", false, () =>
+        {
+            try { Clipboard.SetText(Hub.PluginCommand); copy.Content = "Copied"; }
+            catch (System.Runtime.InteropServices.ExternalException) { copy.Content = "Try again"; } // another app holds the clipboard
+        });
+        var steps = Ui.Button("All steps", false, () => Ui.Open(Setup.Page + "#turn-on-claudes-limits"));
+        steps.Margin = new Thickness(8, 0, 0, 0);
+        return new StackPanel { Children = { box, Ui.Row(copy, steps) } };
     }
 
     /// <summary>Lines the last icon up with the right edge of the bars.</summary>
@@ -573,44 +646,41 @@ public sealed class MainWindow : Window
                 : new Bucket(at.ToString(days == 7 ? "ddd" : "d MMM", c), at.ToString("dddd d MMM", c), v);
         }).ToList();
 
-        var panel = new StackPanel { Margin = new Thickness(0, 16, 0, 0) };
-        var line = new Border { Height = 1, Margin = new Thickness(0, 0, 0, 12) };
-        line.SetResourceReference(Border.BackgroundProperty, "Line");
-        panel.Children.Add(line);
-
-        string name = days == 1 ? "Today" : $"Last {days} days";
-        var title = Ui.Text(name, 12, "Ink2");
-        panel.Children.Add(Ui.Split(title, Ui.Segments("days", new[] { ("Today", "1"), ("7 days", "7"), ("30 days", "30") }, days.ToString(CultureInfo.InvariantCulture),
-            d => { _settings.Days = int.Parse(d, CultureInfo.InvariantCulture); if (_menu is not null) _settings.Save(); Render(); })));
-
         double fresh = recs.Sum(r => (double)r.Fresh), cached = recs.Sum(r => (double)r.CacheRead);
-        var big = Ui.Text(Fmt.Tokens(fresh), 26, bold: true);
-        var unit = Ui.Text("new tokens", 12, "Ink2");
-        unit.Margin = new Thickness(7, 9, 0, 0);
-        panel.Children.Add(Ui.Row(big, unit));
-
         var costs = recs.Select(r => Prices.Cost(r)).ToList();
-        double usd = costs.Sum(x => x ?? 0);
-        var sub = Ui.Text($"{Fmt.Tokens(cached)} more reused from cache. About {Fmt.Money(usd)} at API prices.", 12, "Ink2", wrap: true);
+        var sub = Ui.Text($"{Fmt.Tokens(cached)} more reused from cache. About {Fmt.Money(costs.Sum(x => x ?? 0))} at API prices.", 12, "Ink2", wrap: true);
         sub.ToolTip = new TextBlock
         {
             Text = "New tokens are what you sent plus what the AI wrote. Cached tokens are earlier parts of a chat being read again, which costs far less.\n"
                  + "The dollar figure is what this would cost at API list prices. It is not a bill: your plan covers it."
                  + (costs.Any(x => x is null) ? "\nSome models have no price on file and are left out." : ""),
         };
-        panel.Children.Add(sub);
-        if (recs.Count == 0) return panel;
+        var choice = Ui.Segments("days", new[] { ("Today", "1"), ("7 days", "7"), ("30 days", "30") }, days.ToString(CultureInfo.InvariantCulture),
+            d => { _settings.Days = int.Parse(d, CultureInfo.InvariantCulture); if (_menu is not null) _settings.Save(); Render(); });
+        return History(days == 1 ? "Today" : $"Last {days} days", choice, fresh, "new tokens", Fmt.Tokens, sub, buckets, shown, Models(recs));
+    }
 
-        var chart = _chart = new ColumnChart { Margin = new Thickness(0, 10, 0, 0) };
+    /// <summary>A total, a chart of how it came about, and a table. Pointing at a column shows its figures instead.</summary>
+    private FrameworkElement History(string name, UIElement choice, double total, string unitName, Func<double, string> format, FrameworkElement sub, List<Bucket> buckets, List<ProviderView> shown, FrameworkElement table)
+    {
+        var title = Ui.Text(name, 12, "Ink2");
+        var big = Ui.Text(format(total), 26, bold: true);
+        var unit = Ui.Text(unitName, 12, "Ink2");
+        unit.Margin = new Thickness(7, 9, 0, 0);
+        var panel = new StackPanel { Margin = new Thickness(0, 16, 0, 0), Children = { Line(0, 12), Ui.Split(title, choice), Ui.Row(big, unit), sub } };
+        double Sum(int s) => buckets.Sum(b => b.Values[s]);
+        if (buckets.Sum(b => b.Values.Sum()) <= 0) return panel;
+
+        var chart = _chart = new ColumnChart { Margin = new Thickness(0, 10, 0, 0), Format = format };
         chart.Set(buckets, shown.Select(v => "S" + v.Slot).ToList());
-        AutomationProperties.SetName(chart, $"New tokens, {name}: " + string.Join(", ", shown.Select((v, s) => $"{v.Name} {Fmt.Tokens(sums.Sum(b => b[s]))}")));
+        AutomationProperties.SetName(chart, $"{unitName}, {name}: " + string.Join(", ", shown.Select((v, s) => $"{v.Name} {format(Sum(s))}")));
         panel.Children.Add(chart);
 
         var values = new List<TextBlock>();
         var legend = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         for (int s = 0; s < shown.Count; s++)
         {
-            var value = Ui.Text(Fmt.Tokens(sums.Sum(b => b[s])), 12, bold: true);
+            var value = Ui.Text(format(Sum(s)), 12, bold: true);
             value.Margin = new Thickness(6, 0, 16, 0);
             values.Add(value);
             legend.Children.Add(Ui.Row(Ui.Dot(shown[s].Slot), Ui.Text(shown[s].Name, 12, "Ink2"), value));
@@ -619,13 +689,12 @@ public sealed class MainWindow : Window
         chart.Hovered += i =>
         {
             title.Text = i < 0 ? name : buckets[i].Title;
-            big.Text = Fmt.Tokens(i < 0 ? fresh : buckets[i].Values.Sum());
-            for (int s = 0; s < values.Count; s++) values[s].Text = Fmt.Tokens(i < 0 ? sums.Sum(b => b[s]) : buckets[i].Values[s]);
+            big.Text = format(i < 0 ? total : buckets[i].Values.Sum());
+            for (int s = 0; s < values.Count; s++) values[s].Text = format(i < 0 ? Sum(s) : buckets[i].Values[s]);
         };
 
-        var models = Models(recs);
-        _parts.Add((models, 3));
-        panel.Children.Add(models);
+        _parts.Add((table, 3));
+        panel.Children.Add(table);
         return panel;
     }
 
@@ -639,29 +708,29 @@ public sealed class MainWindow : Window
             rows = rows.Take(4).Append(($"{rest.Count} other models", rest.Sum(r => r.Tokens), rest.Any(r => r.Usd is null) ? null : rest.Sum(r => r.Usd))).ToList();
         }
 
+        return Table(new[] { "Model", "New tokens", "API price" }, rows.Select(r => new[] { r.Name, Fmt.Tokens(r.Tokens), r.Usd is { } usd ? Fmt.Money(usd) : "no price" }));
+    }
+
+    /// <summary>The first column takes the room that is left. The others line up on the right.</summary>
+    private static Grid Table(string[] heads, IEnumerable<string[]> rows)
+    {
         var g = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-        g.ColumnDefinitions.Add(new ColumnDefinition());
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
-        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
-        void Cell(string s, int row, int col, string ink)
-        {
-            var t = Ui.Text(s, 12, ink);
-            t.HorizontalAlignment = col == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
-            t.Margin = new Thickness(0, 2, 0, 2);
-            Grid.SetRow(t, row);
-            Grid.SetColumn(t, col);
-            g.Children.Add(t);
-        }
-        g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Cell("Model", 0, 0, "Ink2");
-        Cell("New tokens", 0, 1, "Ink2");
-        Cell("API price", 0, 2, "Ink2");
-        for (int i = 0; i < rows.Count; i++)
+        for (int i = 0; i < heads.Length; i++) g.ColumnDefinitions.Add(new ColumnDefinition { Width = i == 0 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto, MinWidth = i == 0 ? 0 : 76 });
+        int at = 0;
+        foreach (var row in rows.Prepend(heads))
         {
             g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Cell(rows[i].Name, i + 1, 0, "Ink");
-            Cell(Fmt.Tokens(rows[i].Tokens), i + 1, 1, "Ink");
-            Cell(rows[i].Usd is { } usd ? Fmt.Money(usd) : "no price", i + 1, 2, rows[i].Usd is null ? "Ink2" : "Ink");
+            for (int col = 0; col < heads.Length; col++)
+            {
+                var t = Ui.Text(row[col], 12, at == 0 || row[col] == "no price" ? "Ink2" : "Ink");
+                t.HorizontalAlignment = col == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+                t.Margin = new Thickness(col == 0 ? 0 : 12, 2, 0, 2);
+                if (col == 0) t.ToolTip = row[0];
+                Grid.SetRow(t, at);
+                Grid.SetColumn(t, col);
+                g.Children.Add(t);
+            }
+            at++;
         }
         return g;
     }

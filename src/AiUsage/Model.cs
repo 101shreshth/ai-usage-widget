@@ -4,6 +4,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AiUsage;
 
@@ -26,6 +27,14 @@ public sealed class LimitWindow
         Elapsed(at) is { } e && e >= 0.04 ? Percent / e : null;
 }
 
+public enum Tab { Overview, Credits, Api }
+
+/// <summary>Money spent with one model on one day, UTC.</summary>
+public readonly record struct SpendRec(DateTime Day, string Model, double Usd);
+
+/// <summary>Credits used at one time. A refund is negative.</summary>
+public readonly record struct UseRec(DateTimeOffset At, string Name, double Credits);
+
 /// <summary>What one card on the widget shows.</summary>
 public sealed class ProviderView
 {
@@ -37,6 +46,13 @@ public sealed class ProviderView
     public string? Note;
     public bool IsProblem;
     public LinkConfig? Link;
+    public Tab Tab;
+    /// <summary>The one figure that matters most, such as "32.95" with the unit "credits left".</summary>
+    public string? Big, BigUnit;
+    public List<UseRec> Uses = new();
+    /// <summary>Daily spending, or null when the service shares none.</summary>
+    public List<SpendRec>? Spend;
+    public double? MonthUsd;
 }
 
 /// <summary>The tokens of one model reply.</summary>
@@ -54,6 +70,10 @@ public static class Paths
     public static readonly string Claude = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? Path.Combine(Home, ".claude");
     public static readonly string Codex = Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(Home, ".codex");
     public static readonly string Data = Environment.GetEnvironmentVariable("AI_USAGE_DATA") ?? Path.Combine(Home, ".ai-usage");
+    /// <summary>Set for commands that only look, so they never write over what the running widget saves.</summary>
+    public static bool ReadOnly;
+    public static string WisprFlow => Path.Combine(Environment.GetEnvironmentVariable("AI_USAGE_HOME") is null
+        ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) : Path.Combine(Home, "AppData", "Roaming"), "Wispr Flow", "config.json");
     public static string ClaudeLimits => Path.Combine(Data, "claude-limits.json");
     public static string Cache => Path.Combine(Data, "history.bin");
     public static string Settings => Path.Combine(Data, "settings.json");
@@ -75,6 +95,18 @@ public sealed class Settings
     public bool Compact { get; set; }
     public bool OnTop { get; set; }
     public int Days { get; set; } = 1;
+    [JsonConverter(typeof(JsonStringEnumConverter))] public Tab Tab { get; set; }
+    /// <summary>Days of spending to show: 7, 30, or 0 for this month.</summary>
+    public int SpendDays { get; set; }
+    public bool AutoUpdate { get; set; } = true;
+    /// <summary>The version that ran last, to say so once after an update.</summary>
+    public string? LastVersion { get; set; }
+    /// <summary>The installer leaves these for the first start of the installed app. See Setup.</summary>
+    public bool FinishSetup { get; set; }
+    public bool? WantsAutoStart { get; set; }
+    public bool WantsDesktopIcon { get; set; }
+    /// <summary>A copy the user chose to run without installing.</summary>
+    public string? RunFrom { get; set; }
 
     public static Settings Load()
     {
@@ -84,6 +116,7 @@ public sealed class Settings
 
     public void Save()
     {
+        if (Paths.ReadOnly) return;
         try
         {
             Directory.CreateDirectory(Paths.Data);
@@ -155,6 +188,9 @@ public static class Fmt
         _ => n.ToString("0", CultureInfo.CurrentCulture),
     };
 
+    /// <summary>Credits, words or messages: whole when large, with cents when small.</summary>
+    public static string Count(double n) => n.ToString(Math.Abs(n) >= 1000 || n == Math.Floor(n) ? "#,0" : "#,0.##", CultureInfo.CurrentCulture);
+
     public static string Money(double usd) =>
         "$" + usd.ToString(usd >= 100 ? "#,0" : "0.00", CultureInfo.CurrentCulture);
 
@@ -200,6 +236,8 @@ public static class Fmt
             var rest = parts.Skip(2).Select(x => x.Length > 0 ? char.ToUpperInvariant(x[0]) + x[1..] : x);
             return $"GPT-{(parts.Length > 1 ? parts[1] : "")} {string.Join(' ', rest)}".Trim();
         }
+        // Media services name models like "vendor/model/version". The vendor says the least.
+        if (id.Count(x => x == '/') > 1) id = id[(id.IndexOf('/') + 1)..];
         return id == "codex-auto-review" ? "Codex auto-review" : id;
     }
 }

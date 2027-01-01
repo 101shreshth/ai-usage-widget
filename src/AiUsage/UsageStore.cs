@@ -266,6 +266,7 @@ public sealed class UsageStore
 
     private void Save()
     {
+        if (Paths.ReadOnly) return;
         try
         {
             Directory.CreateDirectory(Paths.Data);

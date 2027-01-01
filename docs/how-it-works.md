@@ -11,6 +11,7 @@ The widget is one Windows app (C# and WPF, no third-party packages) plus one sma
 | Codex limits and tokens | `.codex/sessions/**/*.jsonl` and `.codex/archived_sessions`, written by Codex |
 | The task in progress | The same Claude Code and Codex logs, and `.codex/session_index.jsonl` for Codex chat names |
 | Linked services | Each service's own usage or balance address, every 10 minutes |
+| Wispr Flow | Word counts and plan in `%APPDATA%\Wispr Flow\config.json`, every 30 seconds |
 
 All these folders are inside your user folder. If you have moved them with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, the widget follows.
 
@@ -42,9 +43,53 @@ The widget follows the logs of chats that were active in the last half hour.
 
 A chat without a name is shown under the name of its project folder. Names and steps are kept in memory only.
 
+## Credits and API costs
+
+Each service is asked only through the address it documents for this. None of them gets more than your key and the dates.
+
+| Service | Address |
+| --- | --- |
+| Higgsfield plan | The `balance` and `transactions` tools of its official connector, `mcp.higgsfield.ai` |
+| Higgsfield API | `api.higgsfield.ai/models/usage`. Higgsfield calls this an estimate, not a billing record |
+| ElevenLabs | `api.elevenlabs.io/v1/user/subscription` |
+| HeyGen | `api.heygen.com/v3/users/me` |
+| Runway | `api.dev.runwayml.com/v1/organization` and `/usage` |
+| OpenAI | `api.openai.com/v1/organization/costs` |
+| Claude API | `api.anthropic.com/v1/organizations/cost_report` |
+| fal | `api.fal.ai/v1/account/billing` and `/v1/models/usage` |
+| OpenRouter | `openrouter.ai/api/v1/key` |
+| DeepSeek | `api.deepseek.com/user/balance` |
+| Deepgram | `api.deepgram.com/v1/projects/…/balances` |
+
+- **Days are counted in UTC**, as the services do on their bills. Around midnight, today's spending can sit under yesterday or tomorrow.
+- **Credits are not added up across services**, because each one counts them differently.
+- **The bar for credits** needs to know how many your plan includes. ElevenLabs says so. For Higgsfield and Runway you can fill it in when you link them.
+- If a service can't be reached, its last figures stay, with a warning.
+
+Signing in to Higgsfield opens your browser on Higgsfield's own page (OAuth with PKCE). The widget registers itself with Higgsfield at that moment, listens on your PC for the answer, and keeps the resulting tokens encrypted. To end the access, remove the link, and remove "AI Usage Widget" in your Higgsfield account if it is listed there.
+
+## Installing and updating
+
+The download is the app itself. Opened from anywhere but its own folder, it offers to install.
+
+- **Installing** copies it to `.ai-usage\app` in your user folder. The installed copy then makes the Start menu and desktop icons, and the entry in Windows' list of installed apps.
+- **Updating.** Once a day it asks GitHub for the latest release. If that is newer, it downloads the zip, compares it with the SHA-256 fingerprint GitHub publishes, and runs it once in the background to see that it starts on this PC. Only then does it take the old version's place, and the widget restarts. If any step fails, the old version stays. The fingerprint shows that the file is the one on the release page. It can't show who put it there, as a code-signing certificate would.
+- **Without the installer** it updates in place, in the folder you run it from.
+
+## Commands
+
+For scripts, and for [assistants that set it up](setup-with-an-llm.md):
+
+| Command | What it does |
+| --- | --- |
+| `--install --quiet` | Installs without a window. Also takes `--autostart` and `--no-desktop-icon` |
+| `--uninstall --quiet` | Removes it and keeps your settings and links |
+| `--add <service>` | Links a service, or opens the window for it when it needs a key. Takes `--name`, `--limit`, `--period` and `--source` for the counter and the usage feed |
+| `--status [file]` | Prints what is set up and what needs attention, as JSON without keys |
+
 ## Size
 
-The height decides what is shown. The smallest size has the limits and the current step. Then come every step and the pace, then the token chart, then the model list. Room that is left over makes the chart taller. On a screen that is too short for everything, the last parts are left out.
+The height decides what is shown. The smallest size has the limits and the current step. Then come every step and the pace, then the token chart, then the model list. On the other tabs the order is the same: figures first, then charts, then lists. Room that is left over makes the chart taller. On a screen that is too short for everything, the last parts are left out.
 
 ## Pace
 
@@ -63,6 +108,7 @@ All in the `.ai-usage` folder inside your user folder:
 | `claude-limits.json` | The latest limits from the plugin |
 | `history.bin` | Token counts, and how far each log has been read |
 | `settings.json` | Position, size and the choices in the menu |
-| `links.json` | LLMs you linked, with keys encrypted for your Windows account |
+| `links.json` | Services you linked, with keys and sign-ins encrypted for your Windows account |
+| `app` | The app, if you installed it |
 
-"Start with Windows" adds one entry, `AiUsageWidget`, to the current user's Run key in the registry. It is off unless you turn it on.
+"Start with Windows" adds one entry, `AiUsageWidget`, to the current user's Run key in the registry. You choose it in the setup window or the menu.

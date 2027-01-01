@@ -145,7 +145,8 @@ public static class Theme
 /// <summary>The "Start with Windows" switch, off until the user turns it on.</summary>
 public static class AutoStart
 {
-    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run", Name = "AiUsageWidget";
+    private const string Name = "AiUsageWidget";
+    private static readonly string RunKey = Setup.RegistryRoot + @"\Run";
 
     public static bool IsOn
     {

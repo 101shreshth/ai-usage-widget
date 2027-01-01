@@ -24,6 +24,21 @@ Any tool can appear on the widget by offering a small piece of JSON. Press **+**
 
 Every field is optional.
 
+To show credits or spending instead, which puts the card on that tab:
+
+```json
+{
+  "credits": { "left": 412.5, "unit": "credits" },
+  "uses": [ { "time": "2027-01-01T09:30:00Z", "name": "Video", "credits": 20 } ]
+}
+```
+
+```json
+{
+  "spend": [ { "time": "2027-01-01", "model": "my-model", "usd": 1.25 } ]
+}
+```
+
 ## Fields
 
 | Field | Meaning |
@@ -32,6 +47,10 @@ Every field is optional.
 | `text` | A line under the bars |
 | `limits` | One bar for each entry |
 | `tokens` | One entry for each reply, added to the chart and the model list |
+| `credits` | What is left: `left`, and `unit` if it isn't credits. Use `$` as the unit for money |
+| `uses` | What used the credits: `time`, `name` and `credits`. Draws a chart of the last 30 days |
+| `spend` | Money spent: `time`, `model` and `usd`. Added to the chart on the API costs tab, for the last 31 days |
+| `tab` | `overview`, `credits` or `api`, if the card should go somewhere else |
 
 ### In `limits`
 

@@ -62,8 +62,41 @@ foreach ($hour in 700..0) {
 } | ConvertTo-Json -Depth 4 | ForEach-Object { [IO.File]::WriteAllText((Join-Path $data 'claude-limits.json'), $_) }
 
 $taps = @(1..18 | ForEach-Object { ([DateTimeOffset]$now.AddMinutes(-4 * (19 - $_))).ToUnixTimeSeconds() })
-ConvertTo-Json -Depth 4 -InputObject @(@{ Id = 'sample'; Kind = 'Counter'; Name = 'Gemini'; Limit = 50; Period = '5h'; Taps = $taps }) |
-    ForEach-Object { [IO.File]::WriteAllText((Join-Path $data 'links.json'), $_) }
+
+# Credits and spending, as usage files, because real links would need real keys.
+function Save-Feed($name, $content) {
+    $path = Join-Path $data "$name.json"
+    [IO.File]::WriteAllText($path, ($content | ConvertTo-Json -Depth 5))
+    $path
+}
+function New-Uses($names, $most) {
+    @(foreach ($day in 0..29) { if ($random.Next(3) -ne 0) { foreach ($i in 1..$random.Next(2, 5)) {
+        @{ time = $now.AddDays(-$day).ToString('o'); name = $names[$random.Next($names.Count)]; credits = [Math]::Round($random.NextDouble() * $most, 1) }
+    } } })
+}
+function New-Spend($models, $most) {
+    @(foreach ($day in 0..29) { if ($random.Next(5) -ne 0 -or $day -eq 0) { foreach ($model in $models) {
+        @{ time = $now.AddDays(-$day).ToString('yyyy-MM-dd'); model = $model; usd = [Math]::Round($random.NextDouble() * $most, 2) }
+    } } })
+}
+$higgsfield = Save-Feed 'higgsfield' @{ plan = 'Plus'; credits = @{ left = 412.5 }; limits = @(@{ label = 'Used'; used = 587.5; limit = 1000 }); uses = New-Uses @('Cinema Studio', 'Soul 2', 'Lipsync') 22 }
+$elevenlabs = Save-Feed 'elevenlabs' @{ plan = 'Creator'; credits = @{ left = 17480 }; limits = @(@{ label = 'Used'; used = 82520; limit = 100000; resetsAt = $now.AddDays(6).ToString('o') }) }
+$higgsfieldApi = Save-Feed 'higgsfield-api' @{ spend = New-Spend @('higgsfield-ai/soul/v2/standard', 'higgsfield-ai/dop/turbo') 0.9 }
+$openaiApi = Save-Feed 'openai-api' @{ spend = New-Spend @('gpt-6.3-astra') 2.4 }
+$flow = New-Item -ItemType Directory -Force (Join-Path $Out 'AppData\Roaming\Wispr Flow')
+@{ prefs = @{
+    cache = @{ statistics = @{ wordsThisWeek = 6480; wordsToday = 1135 }; weeklyWordLimits = @{ soft = 2000; hard = 5000 } }
+    user = @{ subscription = @{ plan = 'FLOW_PRO_MONTHLY'; isSubscribed = $true } }
+} } | ConvertTo-Json -Depth 6 | ForEach-Object { [IO.File]::WriteAllText((Join-Path $flow 'config.json'), $_) }
+
+ConvertTo-Json -Depth 4 -InputObject @(
+    @{ Id = 'sample'; Kind = 'Counter'; Name = 'Gemini'; Limit = 50; Period = '5h'; Taps = $taps }
+    @{ Id = 'sample2'; Kind = 'Feed'; Name = 'Higgsfield'; Source = $higgsfield }
+    @{ Id = 'sample3'; Kind = 'Feed'; Name = 'ElevenLabs'; Source = $elevenlabs }
+    @{ Id = 'sample4'; Kind = 'WisprFlow'; Name = 'Wispr Flow' }
+    @{ Id = 'sample5'; Kind = 'Feed'; Name = 'Higgsfield API'; Source = $higgsfieldApi; Limit = 50 }
+    @{ Id = 'sample6'; Kind = 'Feed'; Name = 'OpenAI API'; Source = $openaiApi }
+) | ForEach-Object { [IO.File]::WriteAllText((Join-Path $data 'links.json'), $_) }
 
 # Two chats at work and one that has just finished, for the task section.
 function Save-Log($path, $rows) { [IO.File]::WriteAllLines($path, [string[]]@($rows | ForEach-Object { $_ | ConvertTo-Json -Depth 8 -Compress })) }

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -13,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace AiUsage;
 
-public enum LinkKind { Counter, OpenRouter, OpenAi, ClaudeApi, DeepSeek, Feed }
+public enum LinkKind { Counter, OpenRouter, OpenAi, ClaudeApi, DeepSeek, Feed, Higgsfield, HiggsfieldApi, WisprFlow, ElevenLabs, HeyGen, Runway, Fal, Deepgram }
 
 /// <summary>An LLM the user linked by hand. Keys are encrypted for this Windows user only.</summary>
 public sealed class LinkConfig
@@ -26,6 +25,9 @@ public sealed class LinkConfig
     public double? Limit { get; set; }
     public string Period { get; set; } = "day";
     public List<long> Taps { get; set; } = new();
+
+    /// <summary>Set when reading renewed a sign-in, so that the new one gets saved.</summary>
+    [JsonIgnore] public bool IsChanged { get; set; }
 
     [JsonIgnore]
     public string? Key
@@ -42,41 +44,67 @@ public sealed class LinkConfig
     }
 }
 
-public sealed record KindInfo(LinkKind Kind, string Title, string About, bool NeedsKey, string KeyLabel, string LimitLabel, string DefaultName)
+/// <param name="Code">The name used on the command line.</param>
+/// <param name="KeyPage">Where the service hands out its keys.</param>
+public sealed record KindInfo(LinkKind Kind, string Code, Tab Tab, string Title, string About, string KeyLabel = "", string LimitLabel = "", string? Name = null, string? KeyPage = null)
 {
+    private const string Budget = "Monthly budget in $ (optional)", PlanCredits = "Credits your plan gives each month (optional)";
+
     public static readonly KindInfo[] All =
     {
-        new(LinkKind.Counter, "Message counter", "For apps that don't share usage, like Gemini, Perplexity or Grok. You tap + for each message.", false, "", "Messages allowed", "Gemini"),
-        new(LinkKind.OpenRouter, "OpenRouter", "Shows spending and what is left on your key.", true, "API key", "", "OpenRouter"),
-        new(LinkKind.OpenAi, "OpenAI API", "Shows this month's API spending. Codex is already covered without this.", true, "Admin key", "Monthly budget in $ (optional)", "OpenAI API"),
-        new(LinkKind.ClaudeApi, "Claude API", "Shows this month's API spending. Your Claude plan is already covered without this.", true, "Admin key", "Monthly budget in $ (optional)", "Claude API"),
-        new(LinkKind.DeepSeek, "DeepSeek", "Shows your remaining balance.", true, "API key", "", "DeepSeek"),
-        new(LinkKind.Feed, "Usage file or address", "For anything else. Point to a JSON file, or a web address that returns JSON.", false, "", "", "My LLM"),
+        new(LinkKind.Higgsfield, "higgsfield", Tab.Credits, "Higgsfield", "Credits left on your plan, and what used them. You sign in on Higgsfield's own page.", LimitLabel: PlanCredits),
+        new(LinkKind.WisprFlow, "wispr-flow", Tab.Credits, "Wispr Flow", "Words dictated this week. Read from the app on this PC, and never what you said."),
+        new(LinkKind.ElevenLabs, "elevenlabs", Tab.Credits, "ElevenLabs", "Credits used and left, and when they start over.", "API key", KeyPage: "https://elevenlabs.io/app/settings/api-keys"),
+        new(LinkKind.HeyGen, "heygen", Tab.Credits, "HeyGen", "Credits or balance left.", "API key", KeyPage: "https://app.heygen.com/settings"),
+        new(LinkKind.Runway, "runway", Tab.Credits, "Runway API", "Credits left, and which models used them.", "API key", PlanCredits, KeyPage: "https://dev.runwayml.com"),
+
+        new(LinkKind.HiggsfieldApi, "higgsfield-api", Tab.Api, "Higgsfield API", "Money spent each day, by model. The API has its own balance, apart from your plan's credits.", "Key ID|Key secret", Budget, KeyPage: "https://console.higgsfield.ai"),
+        new(LinkKind.OpenAi, "openai-api", Tab.Api, "OpenAI API", "Money spent each day. Codex is already covered without this.", "Admin key", Budget, KeyPage: "https://platform.openai.com/settings/organization/admin-keys"),
+        new(LinkKind.ClaudeApi, "claude-api", Tab.Api, "Claude API", "Money spent each day. Your Claude plan is already covered without this.", "Admin key", Budget, KeyPage: "https://platform.claude.com/settings/admin-keys"),
+        new(LinkKind.Fal, "fal", Tab.Api, "fal", "Money spent each day, and the balance left. Needs a key that may read billing.", "API key", Budget, KeyPage: "https://fal.ai/dashboard/keys"),
+        new(LinkKind.OpenRouter, "openrouter", Tab.Api, "OpenRouter", "Money spent this month, and what is left on your key.", "API key", KeyPage: "https://openrouter.ai/settings/keys"),
+        new(LinkKind.DeepSeek, "deepseek", Tab.Api, "DeepSeek", "Balance left.", "API key", KeyPage: "https://platform.deepseek.com/api_keys"),
+        new(LinkKind.Deepgram, "deepgram", Tab.Api, "Deepgram", "Balance left.", "API key", KeyPage: "https://console.deepgram.com"),
+
+        new(LinkKind.Counter, "counter", Tab.Overview, "Message counter", "For apps that don't share usage, like Gemini, Perplexity or Grok. You tap + for each message.", LimitLabel: "Messages allowed", Name: "Gemini"),
+        new(LinkKind.Feed, "feed", Tab.Overview, "Usage file or address", "For anything else. Point to a JSON file, or a web address that returns JSON.", Name: "My service"),
     };
 
+    public bool NeedsKey => KeyLabel.Length > 0;
+    public string DefaultName => Name ?? Title;
     public static KindInfo Of(LinkKind k) => All.First(i => i.Kind == k);
 }
 
-public static class Links
+/// <summary>A failure the user can read and act on.</summary>
+public sealed class LinkException(string message) : Exception(message)
 {
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
+    /// <summary>The key or sign-in was turned down, as opposed to the service being unreachable.</summary>
+    public bool IsRefused { get; init; }
+}
 
-    public static List<LinkConfig> Load()
+public static partial class Links
+{
+    public static List<LinkConfig> Load() => TryLoad() ?? new();
+
+    /// <summary>Null when the file can't be read just now.</summary>
+    public static List<LinkConfig>? TryLoad()
     {
-        try { return JsonSerializer.Deserialize<List<LinkConfig>>(File.ReadAllText(Paths.Links)) ?? new(); }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return new(); }
+        try { return JsonSerializer.Deserialize<List<LinkConfig>>(File.ReadAllText(Paths.Links)); }
+        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { return null; }
     }
 
     public static void Save(List<LinkConfig> links)
     {
         Directory.CreateDirectory(Paths.Data);
-        File.WriteAllText(Paths.Links, JsonSerializer.Serialize(links, new JsonSerializerOptions { WriteIndented = true }));
+        string next = Paths.Links + ".tmp"; // written whole before it takes the old one's place
+        File.WriteAllText(next, JsonSerializer.Serialize(links, new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(next, Paths.Links, true);
     }
 
     /// <summary>Never throws: a failure becomes a readable note on the card.</summary>
     public static async Task<ProviderView> Read(LinkConfig c, List<UsageRec>? feedTokens = null)
     {
-        var v = new ProviderView { Id = c.Id, Name = c.Name, Link = c, ReadAt = DateTimeOffset.Now };
+        var v = new ProviderView { Id = c.Id, Name = c.Name, Link = c, Tab = KindInfo.Of(c.Kind).Tab, ReadAt = DateTimeOffset.Now };
         try
         {
             switch (c.Kind)
@@ -87,19 +115,25 @@ public static class Links
                 case LinkKind.ClaudeApi: await ClaudeApi(c, v); break;
                 case LinkKind.DeepSeek: await DeepSeek(c, v); break;
                 case LinkKind.Feed: await Feed(c, v, feedTokens); break;
+                case LinkKind.Higgsfield: await Higgsfield.Read(c, v); break;
+                case LinkKind.HiggsfieldApi: await HiggsfieldApi(c, v); break;
+                case LinkKind.WisprFlow: await WisprFlow(v); break;
+                case LinkKind.ElevenLabs: await ElevenLabs(c, v); break;
+                case LinkKind.HeyGen: await HeyGen(c, v); break;
+                case LinkKind.Runway: await Runway(c, v); break;
+                case LinkKind.Fal: await Fal(c, v); break;
+                case LinkKind.Deepgram: await Deepgram(c, v); break;
             }
         }
         catch (LinkException e) { (v.Note, v.IsProblem) = (e.Message, true); }
         catch (HttpRequestException) { (v.Note, v.IsProblem) = ("Couldn't connect. Check your internet connection.", true); }
-        catch (TaskCanceledException) { (v.Note, v.IsProblem) = ("No answer after 20 seconds. It will try again.", true); }
+        catch (OperationCanceledException) { (v.Note, v.IsProblem) = ("No answer after 20 seconds. It will try again.", true); }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or KeyNotFoundException)
         { (v.Note, v.IsProblem) = ("The reply wasn't in the expected format.", true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { (v.Note, v.IsProblem) = ("Couldn't open that file.", true); }
         return v;
     }
-
-    private sealed class LinkException(string message) : Exception(message);
 
     // ---- counter ----
 
@@ -146,95 +180,6 @@ public static class Links
         v.Plan = "Counted by you";
     }
 
-    // ---- services ----
-
-    private static async Task<JsonElement> Get(string url, params (string Name, string Value)[] headers)
-    {
-        using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        req.Headers.TryAddWithoutValidation("User-Agent", "AiUsageWidget/1.0");
-        foreach (var (name, value) in headers) req.Headers.TryAddWithoutValidation(name, value);
-        using var res = await Http.SendAsync(req);
-        if (res.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
-            throw new LinkException("The key was refused. Check that it is the right kind of key.");
-        if (res.StatusCode == HttpStatusCode.TooManyRequests) throw new LinkException("The service asked to slow down. It will try again.");
-        if (!res.IsSuccessStatusCode) throw new LinkException($"The service answered with error {(int)res.StatusCode}.");
-        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-        return doc.RootElement.Clone();
-    }
-
-    private static string KeyOf(LinkConfig c) => c.Key ?? throw new LinkException("This key can't be read any more. Remove the link and add it again.");
-
-    private static double? Number(JsonElement o, string name)
-    {
-        if (!o.TryGetProperty(name, out var v)) return null;
-        if (v.ValueKind == JsonValueKind.Number) return v.GetDouble();
-        return v.ValueKind == JsonValueKind.String && double.TryParse(v.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out double d) ? d : null;
-    }
-
-    private static string? Text(JsonElement o, string name) =>
-        o.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-
-    private static async Task OpenRouter(LinkConfig c, ProviderView v)
-    {
-        var d = (await Get("https://openrouter.ai/api/v1/key", ("Authorization", "Bearer " + KeyOf(c)))).GetProperty("data");
-        double? limit = Number(d, "limit"), left = Number(d, "limit_remaining");
-        if (limit is > 0 && left is not null)
-            v.Limits.Add(new LimitWindow
-            {
-                Label = Text(d, "limit_reset") switch { "daily" => "Daily", "weekly" => "Weekly", "monthly" => "Monthly", _ => "Key limit" },
-                Percent = 100 * (limit.Value - left.Value) / limit.Value,
-                Detail = $"{Fmt.Money(left.Value)} left of {Fmt.Money(limit.Value)}",
-            });
-        double month = Number(d, "usage_monthly") ?? Number(d, "usage") ?? 0;
-        v.Headline = $"{Fmt.Money(month)} spent this month";
-    }
-
-    private static async Task DeepSeek(LinkConfig c, ProviderView v)
-    {
-        var d = await Get("https://api.deepseek.com/user/balance", ("Authorization", "Bearer " + KeyOf(c)));
-        var parts = d.GetProperty("balance_infos").EnumerateArray()
-            .Select(b => (Text(b, "currency") == "CNY" ? "¥" : "$") + (Number(b, "total_balance") ?? 0).ToString("0.00", CultureInfo.CurrentCulture));
-        v.Headline = string.Join(" + ", parts) + " balance left";
-        if (d.TryGetProperty("is_available", out var ok) && ok.ValueKind == JsonValueKind.False)
-            (v.Note, v.IsProblem) = ("Balance is too low to use the API.", true);
-    }
-
-    private static DateTimeOffset MonthStartUtc() => new(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, TimeSpan.Zero);
-
-    private static void Spent(LinkConfig c, ProviderView v, double usd)
-    {
-        var start = MonthStartUtc();
-        if (c.Limit is > 0 and var budget)
-            v.Limits.Add(new LimitWindow
-            {
-                Label = "Budget", Percent = 100 * usd / budget, ResetsAt = start.AddMonths(1), Length = start.AddMonths(1) - start,
-                Detail = $"{Fmt.Money(usd)} of {Fmt.Money(budget)}",
-            });
-        else v.Headline = $"{Fmt.Money(usd)} spent this month";
-    }
-
-    private static async Task OpenAi(LinkConfig c, ProviderView v)
-    {
-        double usd = 0;
-        string url = $"https://api.openai.com/v1/organization/costs?start_time={MonthStartUtc().ToUnixTimeSeconds()}&bucket_width=1d&limit=31";
-        var d = await Get(url, ("Authorization", "Bearer " + KeyOf(c)));
-        foreach (var day in d.GetProperty("data").EnumerateArray())
-            foreach (var r in day.GetProperty("results").EnumerateArray())
-                usd += Number(r.GetProperty("amount"), "value") ?? 0;
-        Spent(c, v, usd);
-    }
-
-    private static async Task ClaudeApi(LinkConfig c, ProviderView v)
-    {
-        double cents = 0;
-        string url = $"https://api.anthropic.com/v1/organizations/cost_report?starting_at={MonthStartUtc():yyyy-MM-ddTHH:mm:ssZ}&bucket_width=1d&limit=31";
-        var d = await Get(url, ("x-api-key", KeyOf(c)), ("anthropic-version", "2023-06-01"));
-        foreach (var day in d.GetProperty("data").EnumerateArray())
-            foreach (var r in day.GetProperty("results").EnumerateArray())
-                cents += Number(r, "amount") ?? 0;
-        Spent(c, v, cents / 100);
-    }
-
     // ---- open format, so any tool can join in ----
 
     private static async Task Feed(LinkConfig c, ProviderView v, List<UsageRec>? tokens)
@@ -254,6 +199,24 @@ public static class Links
         }
         v.Plan = Text(d, "plan") ?? "";
         v.Headline = Text(d, "text");
+        if (d.TryGetProperty("credits", out var credits) && Number(credits, "left") is { } left)
+        {
+            string unit = Text(credits, "unit") ?? "credits";
+            bool isMoney = unit == "$";
+            (v.Big, v.BigUnit) = (isMoney ? Fmt.Money(left) : Fmt.Count(left), isMoney ? "left" : unit + " left");
+            v.Tab = Tab.Credits;
+        }
+        foreach (var u in Items(d, "uses"))
+            if (DateTimeOffset.TryParse(Text(u, "time"), CultureInfo.InvariantCulture, out var at))
+                v.Uses.Add(new UseRec(at, Text(u, "name") ?? c.Name, Number(u, "credits") ?? 0));
+        if (d.TryGetProperty("spend", out _))
+        {
+            Spent(c, v, Items(d, "spend").Where(s => DateTimeOffset.TryParse(Text(s, "time"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
+                .Select(s => new SpendRec(DateTimeOffset.Parse(Text(s, "time")!, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).UtcDateTime.Date, Text(s, "model") ?? c.Name, Number(s, "usd") ?? 0))
+                .Where(s => s.Day >= SpendFrom.UtcDateTime.Date).ToList());
+            v.Tab = Tab.Api;
+        }
+        v.Tab = Text(d, "tab") switch { "overview" => Tab.Overview, "credits" => Tab.Credits, "api" => Tab.Api, _ => v.Tab };
         if (d.TryGetProperty("limits", out var limits))
             foreach (var l in limits.EnumerateArray())
             {
@@ -265,7 +228,7 @@ public static class Links
                     Label = Text(l, "label") ?? "Limit", Percent = pct.Value,
                     ResetsAt = DateTimeOffset.TryParse(Text(l, "resetsAt"), out var at) ? at : null,
                     Length = Number(l, "hours") is { } h ? TimeSpan.FromHours(h) : null,
-                    Detail = max is > 0 && used is not null ? $"{used:0.##} of {max:0.##}" : null,
+                    Detail = max is > 0 && used is not null ? $"{Fmt.Count(used.Value)} of {Fmt.Count(max.Value)}" : null,
                 });
             }
         if (tokens is not null && d.TryGetProperty("tokens", out var list))

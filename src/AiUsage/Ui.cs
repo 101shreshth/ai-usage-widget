@@ -49,7 +49,7 @@ public static class Ui
 
     public static Button IconButton(string glyph, string name, Action click)
     {
-        var b = new Button { Content = glyph, ToolTip = name, Style = (Style)Application.Current.FindResource("IconButton") };
+        var b = new Button { Content = glyph, ToolTip = name, Tag = name, Style = (Style)Application.Current.FindResource("IconButton") };
         AutomationProperties.SetName(b, name);
         b.Click += (_, _) => click();
         return b;
@@ -62,13 +62,22 @@ public static class Ui
         return b;
     }
 
+    public static CheckBox Check(string text, bool isOn) => new() { Content = Text(text, 13), IsChecked = isOn, Style = (Style)Application.Current.FindResource("Check") };
+
+    /// <summary>Opens a web page in the user's browser.</summary>
+    public static void Open(string url)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { } // no browser is set
+    }
+
     /// <summary>A row of choices where one is picked.</summary>
     public static Border Segments(string group, (string Label, string Value)[] items, string current, Action<string> pick)
     {
         var row = new UniformGrid { Rows = 1 };
         foreach (var (label, value) in items)
         {
-            var r = new RadioButton { Content = label, GroupName = group, IsChecked = value == current, Style = (Style)Application.Current.FindResource("Segment") };
+            var r = new RadioButton { Content = label, GroupName = group, Tag = group + value, IsChecked = value == current, Style = (Style)Application.Current.FindResource("Segment") };
             r.Checked += (_, _) => pick(value);
             row.Children.Add(r);
         }

@@ -1,6 +1,6 @@
 # How it works
 
-The widget is one Windows app (C# and WPF, no third-party packages) plus one small Claude Code plugin. Every 30 seconds the app reads what is new and redraws.
+The widget is one Windows app (C# and WPF, no third-party packages) plus one small Claude Code plugin. The app reads new usage every 30 seconds, and checks the task in progress every 2 seconds.
 
 ## Where each number comes from
 
@@ -9,6 +9,7 @@ The widget is one Windows app (C# and WPF, no third-party packages) plus one sma
 | Claude limits | `.ai-usage/claude-limits.json`, written by the usage-bridge plugin |
 | Claude tokens | `.claude/projects/**/*.jsonl`, written by Claude Code |
 | Codex limits and tokens | `.codex/sessions/**/*.jsonl` and `.codex/archived_sessions`, written by Codex |
+| The task in progress | The same Claude Code and Codex logs, and `.codex/session_index.jsonl` for Codex chat names |
 | Linked services | Each service's own usage or balance address, every 10 minutes |
 
 All these folders are inside your user folder. If you have moved them with `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, the widget follows.
@@ -30,6 +31,21 @@ The event comes after each reply, and whenever a limit moves by a whole percent.
 
 The first start reads up to 35 days of logs. After that only new lines are read, and the counts are kept in `.ai-usage/history.bin`.
 
+## The task in progress
+
+The widget follows the logs of chats that were active in the last half hour.
+
+- **Working or not.** A request starts a task. The end of the reply, or stopping it, ends it. A chat that is silent for 20 minutes counts as stopped, because a closed chat never logs an end.
+- **Steps** come from the plan the AI keeps for itself: the task list in Claude Code, or the plan in Codex. A step is done when the AI says so, so treat it as a guide.
+- **Needs you** appears when Claude asks a question or wants a plan approved. Permission prompts are not in the log, so they do not show.
+- Finished tasks stay for 10 minutes.
+
+A chat without a name is shown under the name of its project folder. Names and steps are kept in memory only.
+
+## Size
+
+The height decides what is shown. The smallest size has the limits and the current step. Then come every step and the pace, then the token chart, then the model list. Room that is left over makes the chart taller. On a screen that is too short for everything, the last parts are left out.
+
 ## Pace
 
 If 40% of the time has passed and 50% of the limit is used, the average speed leads to 125% by the reset, so the widget says when it runs out. It assumes you carry on at the average speed since the window opened. Nothing is predicted in the first 4% of a window, because there is too little to go on.
@@ -46,7 +62,7 @@ All in the `.ai-usage` folder inside your user folder:
 | --- | --- |
 | `claude-limits.json` | The latest limits from the plugin |
 | `history.bin` | Token counts, and how far each log has been read |
-| `settings.json` | Position, size and chosen period |
+| `settings.json` | Position, size and the choices in the menu |
 | `links.json` | LLMs you linked, with keys encrypted for your Windows account |
 
 "Start with Windows" adds one entry, `AiUsageWidget`, to the current user's Run key in the registry. It is off unless you turn it on.

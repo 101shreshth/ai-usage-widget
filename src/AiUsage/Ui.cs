@@ -39,6 +39,14 @@ public static class Ui
         return e;
     }
 
+    /// <summary>An empty circle, for a step that has not started.</summary>
+    public static FrameworkElement Ring()
+    {
+        var e = new Ellipse { Width = 9, Height = 9, StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center };
+        e.SetResourceReference(Shape.StrokeProperty, "Axis");
+        return e;
+    }
+
     public static Button IconButton(string glyph, string name, Action click)
     {
         var b = new Button { Content = glyph, ToolTip = name, Style = (Style)Application.Current.FindResource("IconButton") };

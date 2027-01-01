@@ -1,9 +1,9 @@
 # AI Usage Widget
 
-A small Windows desktop widget that shows how much of your AI limits you have used: Claude, Codex, and any other LLM you link.
+A small Windows desktop widget that shows how much of your AI limits you have used, and what your AI is working on right now: Claude, Codex, and any other LLM you link.
 
 <p align="center">
-  <img src="docs/images/widget-dark.png" alt="The widget in dark mode, showing limits for Claude, Codex and Gemini above a chart of tokens for the last 7 days" width="380">
+  <img src="docs/images/widget-dark.png" alt="The widget in dark mode: a task on step 3 of 5, then limits for Claude, Codex and Gemini, then a chart of tokens for the last 7 days" width="380">
   <img src="docs/images/widget-light.png" alt="The same widget in light mode" width="380">
 </p>
 
@@ -11,12 +11,17 @@ A small Windows desktop widget that shows how much of your AI limits you have us
 
 ## What it shows
 
+- **The task in progress.** What Claude Code or Codex is working on, which step it has reached, what is still to come, and when it needs an answer from you.
 - **Limits.** How much of each 5-hour and weekly limit is used, and when it resets.
 - **Pace.** Whether you will run out before the reset. The notch on each bar marks how much of the time has passed, so a bar that is past its notch is being used up too fast.
 - **Tokens.** Totals for today, 7 days or 30 days, by LLM and by model. Point at the chart to see one hour or day.
 - **Cost for comparison.** What the same use would cost at API list prices. This is not a bill.
 
-It sits on the desktop behind your other windows, stays visible when you press Win+D, and follows the Windows light or dark setting.
+Drag an edge to see more or less. It sits on the desktop behind your other windows, stays visible when you press Win+D, and follows the Windows light or dark setting.
+
+<p align="center">
+  <img src="docs/images/widget-small.png" alt="The small size, with only the current step and the limits" width="380">
+</p>
 
 ## Install
 
@@ -82,10 +87,13 @@ You do not need the OpenAI or Claude API links to see Codex or your Claude plan.
 | ChatGPT website chats | No | No |
 | Other PCs | Included in the percentages | No |
 
+Tasks are shown for Claude Code (in the terminal or the desktop app) and Codex on this PC, not for website chats.
+
 ## Privacy
 
 - **It never reads your sign-in.** The widget does not open Claude's or Codex's credential files, and does not ask you to log in.
 - **It keeps counts, not conversations.** To count tokens it reads the log files that Claude Code and Codex already keep on your PC. It stores token counts, model names and times, never message text.
+- **Task names stay in memory.** To show the task in progress it also reads chat titles or project folder names, the steps of the plan, and which kind of tool is running. These are never saved or sent. To turn this off, choose **⋯**, then **Show current tasks**.
 - **It sends nothing about you.** There is no tracking. The widget goes online only for services you link yourself, and sends each key only to its own service.
 - **Keys are encrypted** with Windows data protection, so only your Windows account on this PC can read them.
 - **The Claude plugin saves four things** to a file on your PC: the limit's name, percent used, reset time, and when it was read.
@@ -97,12 +105,18 @@ You do not need the OpenAI or Claude API links to see Codex or your Claude plan.
 | To | Do this |
 | --- | --- |
 | Move it | Drag it anywhere, on any screen |
-| Make it smaller | Press the **^** button |
+| See more or less | Drag an edge or a bottom corner. Small shows your limits and the current step. Larger adds every step, then the chart, then the models |
+| Switch between small and full | Press the **^** button |
+| Go back to the first size | **⋯**, then **Reset size** |
 | Keep it above other windows | **⋯**, then **Keep on top of other windows** |
 | Hide or show it | Use the icon in the notification area, by the clock |
 | Close it | **⋯**, then **Exit** |
 
 ## If something looks wrong
+
+**The widget is hidden.** It lives on the desktop, so open windows cover it. Press Win+D, or click its icon by the clock to bring it to the front. To keep it there, choose **⋯**, then **Keep on top of other windows**.
+
+**A task shows no steps.** Steps appear when Claude or Codex writes a plan, which they skip for short tasks. Some Codex versions do not write the plan to their log. The widget then shows the chat and what it is doing.
 
 **Claude shows no percentages.** Check that the usage-bridge plugin is on, then send a message in Claude Code. The limits are reported for Pro, Max and similar plans, not for API keys.
 

@@ -10,7 +10,7 @@
     <RootNamespace>AiUsage</RootNamespace>
     <Product>AI Usage</Product>
     <AssemblyTitle>AI Usage</AssemblyTitle>
-    <Version>1.0.0</Version>
+    <Version>1.1.0</Version>
     <Description>A Windows desktop widget for Claude, Codex and other LLM usage.</Description>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>

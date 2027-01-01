@@ -19,6 +19,7 @@ $replies = foreach ($day in 0..29) {
         @{
             type = 'assistant'; timestamp = $at.ToString('o'); requestId = "r$day-$i"
             message = @{
+                stop_reason = 'end_turn'
                 id = "m$day-$i"; model = $model
                 usage = @{
                     input_tokens = $random.Next(5, 900); output_tokens = $random.Next(400, 9000)
@@ -63,5 +64,33 @@ foreach ($hour in 700..0) {
 $taps = @(1..18 | ForEach-Object { ([DateTimeOffset]$now.AddMinutes(-4 * (19 - $_))).ToUnixTimeSeconds() })
 ConvertTo-Json -Depth 4 -InputObject @(@{ Id = 'sample'; Kind = 'Counter'; Name = 'Gemini'; Limit = 50; Period = '5h'; Taps = $taps }) |
     ForEach-Object { [IO.File]::WriteAllText((Join-Path $data 'links.json'), $_) }
+
+# Two chats at work and one that has just finished, for the task section.
+function Save-Log($path, $rows) { [IO.File]::WriteAllLines($path, [string[]]@($rows | ForEach-Object { $_ | ConvertTo-Json -Depth 8 -Compress })) }
+function New-Reply($minutesAgo, $stop, $parts) {
+    @{ type = 'assistant'; timestamp = $now.AddMinutes(-$minutesAgo).ToString('o'); message = @{ role = 'assistant'; stop_reason = $stop; content = @($parts) } }
+}
+function New-Request($minutesAgo) { @{ type = 'user'; timestamp = $now.AddMinutes(-$minutesAgo).ToString('o'); message = @{ role = 'user'; content = 'Sample request' } } }
+
+$todos = @('Read the booking code', 'Add the calendar view', 'Connect it to the booking form', 'Test on a phone', 'Update the help page')
+$states = @('completed', 'completed', 'in_progress', 'pending', 'pending')
+$plan = @(0..4 | ForEach-Object { @{ content = $todos[$_]; status = $states[$_]; activeForm = $todos[$_] } })
+Save-Log (Join-Path $claude 'working.jsonl') @(
+    @{ type = 'custom-title'; customTitle = 'Add a booking calendar' }
+    (New-Request 14)
+    (New-Reply 13 'tool_use' @{ type = 'tool_use'; id = 't1'; name = 'TodoWrite'; input = @{ todos = $plan } })
+    (New-Reply 0.1 'tool_use' @{ type = 'tool_use'; id = 't2'; name = 'Edit'; input = @{ } })
+)
+Save-Log (Join-Path $claude 'finished.jsonl') @(
+    @{ type = 'custom-title'; customTitle = 'Fix the login page' }
+    (New-Request 9)
+    (New-Reply 3 'end_turn' @{ type = 'text'; text = 'Done' })
+)
+Save-Log (Join-Path $codex 'working.jsonl') @(
+    @{ type = 'session_meta'; timestamp = $now.AddMinutes(-6).ToString('o'); payload = @{ id = 'sample-1'; cwd = 'C:\sample'; source = 'vscode' } }
+    @{ type = 'event_msg'; timestamp = $now.AddMinutes(-6).ToString('o'); payload = @{ type = 'task_started' } }
+    @{ type = 'event_msg'; timestamp = $now.AddMinutes(-0.2).ToString('o'); payload = @{ type = 'item_completed'; item = @{ type = 'CommandExecution' } } }
+)
+[IO.File]::WriteAllText((Join-Path $Out '.codex\session_index.jsonl'), '{"id":"sample-1","thread_name":"Speed up the search"}' + "`n")
 
 "Sample data is in $Out"

@@ -7,12 +7,13 @@ Bug reports and pull requests are welcome. When you report a problem, please rem
 | Path | What it is |
 | --- | --- |
 | `src/AiUsage/UsageStore.cs` | Reads the Claude Code and Codex logs |
+| `src/AiUsage/Tasks.cs` | Follows the logs to find the task in progress and its steps |
 | `src/AiUsage/Links.cs` | Linked services, the counter and the usage feed |
 | `src/AiUsage/Hub.cs` | Turns every source into the cards on the widget |
 | `src/AiUsage/Model.cs` | Shared types, prices, number formats and the pace sentence |
 | `src/AiUsage/MainWindow.cs`, `ColumnChart.cs` | The widget |
 | `src/AiUsage/LinkWindow.cs` | The "Link an LLM" window |
-| `src/AiUsage/Desktop.cs` | Staying on the desktop, colors, starting with Windows |
+| `src/AiUsage/Desktop.cs` | Staying on the desktop, coming to the front while it is dragged, colors, starting with Windows |
 | `claude-plugin/usage-bridge` | The Claude Code plugin |
 
 ## Try it with sample data
@@ -24,9 +25,9 @@ $env:AI_USAGE_DATA = 'C:\Temp\sample\.ai-usage'
 dotnet run --project src/AiUsage -c Release -- --snapshot C:\Temp\widget.png --dark --days 7
 ```
 
-`--snapshot` draws the widget to a picture and exits. It also takes `--light`, `--compact`, `--days 1`, `7` or `30`, `--link-snapshot <file>` for the link window, and `--dump <file>` for the totals as JSON.
+`--snapshot` draws the widget to a picture and exits. It also takes `--light`, `--compact`, `--width` and `--height` with a number, `--days 1`, `7` or `30`, `--link-snapshot <file>` for the link window, and `--dump <file>` for the totals as JSON.
 
-Only one copy of the widget runs at a time, so exit yours before starting a build without `--snapshot`.
+One copy of the widget runs for each data folder. With `AI_USAGE_DATA` set as above, a test copy can run beside your own. Sample tasks count as active for 20 minutes, so make the data again if they are gone.
 
 ## Add a service
 

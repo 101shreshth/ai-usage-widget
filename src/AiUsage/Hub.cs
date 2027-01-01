@@ -13,6 +13,8 @@ public sealed class Hub
     private static readonly TimeSpan LinkEvery = TimeSpan.FromMinutes(10);
 
     private readonly UsageStore _store = new();
+    private readonly TaskWatch _watch = new();
+    private bool _isWatching;
     private readonly Dictionary<string, ProviderView> _linkViews = new();
     private readonly Dictionary<string, List<UsageRec>> _linkTokens = new();
     private DateTimeOffset _linksReadAt;
@@ -23,7 +25,26 @@ public sealed class Hub
     public bool Ready { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
 
+    public IReadOnlyList<TaskView> Tasks { get; private set; } = Array.Empty<TaskView>();
+
     public event Action? Changed;
+    public event Action? TasksChanged;
+
+    /// <summary>Looks at what Claude Code and Codex are doing. Cheap enough to run every two seconds.</summary>
+    public async Task Watch(bool isOn)
+    {
+        if (_isWatching) return;
+        _isWatching = true;
+        try
+        {
+            var found = isOn ? await Task.Run(() => _watch.Read(DateTimeOffset.Now)) : Array.Empty<TaskView>();
+            bool isSame = found.Count == Tasks.Count && found.Zip(Tasks).All(p =>
+                p.First with { Last = default, Steps = p.Second.Steps } == p.Second with { Last = default } && p.First.Steps.SequenceEqual(p.Second.Steps));
+            Tasks = found;
+            if (!isSame) TasksChanged?.Invoke();
+        }
+        finally { _isWatching = false; }
+    }
 
     public async Task Start()
     {

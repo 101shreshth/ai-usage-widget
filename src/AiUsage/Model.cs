@@ -62,8 +62,16 @@ public static class Paths
 
 public sealed class Settings
 {
-    public double? Left { get; set; }
-    public double? Top { get; set; }
+    public const double FirstWidth = 404;
+
+    /// <summary>Top left corner in window coordinates, across all screens.</summary>
+    public int? X { get; set; }
+    public int? Y { get; set; }
+    public double Width { get; set; } = FirstWidth;
+    /// <summary>The height the user dragged it to. Null shows everything.</summary>
+    public double? Height { get; set; }
+    public bool ShowTasks { get; set; } = true;
+    public bool KnowsAboutCovering { get; set; }
     public bool Compact { get; set; }
     public bool OnTop { get; set; }
     public int Days { get; set; } = 1;

@@ -14,20 +14,27 @@ public sealed class DesktopPin
 {
     private const int GwlExStyle = -20, GwlOwner = -8, WmWindowPosChanging = 0x0046;
     private const long ExToolWindow = 0x80, ExAppWindow = 0x40000;
-    private const uint NoSize = 1, NoMove = 2, NoZOrder = 4, NoActivate = 0x10;
-    private static readonly IntPtr Bottom = new(1);
+    private const uint NoSize = 1, NoMove = 2, NoZOrder = 4, NoActivate = 0x10, NoOwnerZOrder = 0x200;
+    private static readonly IntPtr Front = IntPtr.Zero, Bottom = new(1), AboveAll = new(-1), NotAboveAll = new(-2);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowPos { public IntPtr Hwnd, After; public int X, Y, Cx, Cy; public uint Flags; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Box { public int Left, Top, Right, Bottom; public readonly int Width => Right - Left; public readonly int Height => Bottom - Top; }
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindowW(string? cls, string? name);
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetLong(IntPtr h, int i);
     [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetLong(IntPtr h, int i, IntPtr v);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out Box r);
+    [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(System.Drawing.Point p);
+    [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr h, uint flags);
+
     private readonly Window _window;
     private readonly IntPtr _hwnd;
-    private bool _pinned;
+    private bool _pinned, _lifted;
 
     public DesktopPin(Window window)
     {
@@ -37,9 +44,53 @@ public sealed class DesktopPin
         HwndSource.FromHwnd(_hwnd)?.AddHook(Hook);
     }
 
+    /// <summary>Where the window is, in the coordinates Windows uses for this app across all screens.</summary>
+    public Box Place { get { GetWindowRect(_hwnd, out var r); return r; } }
+
+    public void MoveTo(int x, int y) => SetWindowPos(_hwnd, IntPtr.Zero, x, y, 0, 0, NoSize | NoZOrder | NoActivate);
+
+    /// <summary>Above everything while it is being dragged, even when another window opens on the way.</summary>
+    public void Hold(bool isOn)
+    {
+        if (!_pinned) return;
+        _lifted = true;
+        SetWindowPos(_hwnd, isOn ? AboveAll : NotAboveAll, 0, 0, 0, 0, NoSize | NoMove | NoActivate | NoOwnerZOrder);
+    }
+
+    /// <summary>In front of other windows, like any window that was clicked.</summary>
+    public void Lift()
+    {
+        if (!_pinned || _lifted) return;
+        _lifted = true;
+        SetWindowPos(_hwnd, Front, 0, 0, 0, 0, NoSize | NoMove | NoActivate | NoOwnerZOrder);
+    }
+
+    /// <summary>Back down to the desktop.</summary>
+    public void Settle()
+    {
+        if (!_lifted) return;
+        _lifted = false;
+        SetWindowPos(_hwnd, Bottom, 0, 0, 0, 0, NoSize | NoMove | NoActivate);
+    }
+
+    /// <summary>True when other windows hide most of it.</summary>
+    public bool IsCovered
+    {
+        get
+        {
+            var r = Place;
+            int seen = 0;
+            for (int i = 1; i < 4; i++)
+                for (int j = 1; j < 4; j++)
+                    if (GetAncestor(WindowFromPoint(new System.Drawing.Point(r.Left + r.Width * i / 4, r.Top + r.Height * j / 4)), 2) == _hwnd) seen++;
+            return seen < 5;
+        }
+    }
+
     public void Set(bool onTop)
     {
         _pinned = !onTop;
+        _lifted = false;
         // The desktop owns the widget, so "show desktop" does not hide it.
         SetLong(_hwnd, GwlOwner, onTop ? IntPtr.Zero : FindWindowW("Progman", null));
         _window.Topmost = onTop;
@@ -51,8 +102,12 @@ public sealed class DesktopPin
         if (msg == WmWindowPosChanging && _pinned)
         {
             var p = Marshal.PtrToStructure<WindowPos>(l);
-            p.After = Bottom;
-            p.Flags &= ~NoZOrder;
+            if (_lifted) p.Flags |= NoOwnerZOrder; // or the desktop would come to the front with it
+            else
+            {
+                p.After = Bottom;
+                p.Flags &= ~NoZOrder;
+            }
             Marshal.StructureToPtr(p, l, false);
         }
         return IntPtr.Zero;

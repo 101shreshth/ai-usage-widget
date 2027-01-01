@@ -2,34 +2,53 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
+using Microsoft.Win32;
+using Forms = System.Windows.Forms;
 
 namespace AiUsage;
 
 public sealed class MainWindow : Window
 {
+    // Chrome is the shadow margin and border around the content.
+    private const double Chrome = 26, Shadow = 12, Narrowest = 330, Widest = 620, Shortest = 150, LowChart = 64, UsualChart = 112, TallChart = 312;
+
     private readonly Hub _hub;
     private readonly Settings _settings;
     private readonly Action? _menu;
     private readonly StackPanel _body = new() { Margin = new Thickness(16, 10, 16, 16) };
+    private readonly StackPanel _tasks = new();
+    private readonly ScrollViewer _scroll;
+
+    /// <summary>Parts that come and go with the size: shown from this level up, or below it when negative.</summary>
+    private readonly List<(FrameworkElement Part, int Level)> _parts = new(), _taskParts = new();
+    private int _level;
+    private ColumnChart? _chart;
+    private Button? _sizeButton;
     private DesktopPin? _pin;
     private LinkWindow? _links;
+    private bool _isHandling, _wasMoved;
+
+    /// <summary>The user put the widget down where another window then covered it.</summary>
+    public event Action? Covered;
 
     public MainWindow(Hub hub, Settings settings, Action? menu)
     {
         (_hub, _settings, _menu) = (hub, settings, menu);
-        Ui.Frame(this, "AI Usage", 404);
+        Ui.Frame(this, "AI Usage", Math.Clamp(settings.Width, Narrowest, Widest));
         ShowInTaskbar = false;
         ShowActivated = false;
-        Content = Ui.Shell(new ScrollViewer
-        {
-            Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false,
-            MaxHeight = Math.Max(400, SystemParameters.WorkArea.Height - 60),
-        });
+        _scroll = new ScrollViewer { Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
+        var shell = Ui.Shell(_scroll);
+        if (menu is not null) AddHandles(shell);
+        Content = shell;
         Render();
     }
 
@@ -37,39 +56,215 @@ public sealed class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         if (_menu is null) return;
-        Place();
         _pin = new DesktopPin(this);
-        _pin.Set(_settings.OnTop);
-        _hub.Changed += OnHubChanged;
-        Closed += (_, _) => _hub.Changed -= OnHubChanged;
-        MouseLeftButtonDown += (_, a) =>
+        if (_settings.X is null || _settings.Y is null)
         {
-            if (a.ButtonState != MouseButtonState.Pressed) return;
-            DragMove();
-            (_settings.Left, _settings.Top) = (Left, Top);
-            _settings.Save();
+            var area = Forms.Screen.PrimaryScreen!.WorkingArea;
+            (_settings.X, _settings.Y) = (area.Right - (int)(Width * Scale), area.Top);
+        }
+        _pin.MoveTo(_settings.X!.Value, _settings.Y!.Value);
+        Fit();
+        Stay();
+        _pin.Set(_settings.OnTop);
+
+        Action tasks = () => { RenderTasks(); Fit(); };
+        EventHandler screens = (_, _) => Dispatcher.BeginInvoke(() => { Fit(); Stay(); });
+        _hub.Changed += OnHubChanged;
+        _hub.TasksChanged += tasks;
+        SystemEvents.DisplaySettingsChanged += screens;
+        Closed += (_, _) =>
+        {
+            _hub.Changed -= OnHubChanged;
+            _hub.TasksChanged -= tasks;
+            SystemEvents.DisplaySettingsChanged -= screens;
         };
+        SizeChanged += (_, _) => Dispatcher.BeginInvoke(Stay, System.Windows.Threading.DispatcherPriority.Loaded); // the window itself changes size only after this event
+        PreviewMouseLeftButtonDown += (_, _) => _pin.Lift();
+        MouseLeftButtonDown += (_, a) => { if (a.ButtonState == MouseButtonState.Pressed) Drag(); };
         MouseRightButtonUp += (_, _) => _menu();
+        Deactivated += async (_, _) =>
+        {
+            if (_isHandling) return;
+            _pin.Settle();
+            if (!_wasMoved || _settings.OnTop) return;
+            _wasMoved = false;
+            await Task.Delay(500);
+            if (IsVisible && !IsActive && _pin.IsCovered) Covered?.Invoke();
+        };
     }
 
     private void OnHubChanged() => Dispatcher.BeginInvoke(Render);
 
-    private void Place()
+    // ---- place and size ----
+
+    private void Drag()
     {
-        var area = SystemParameters.WorkArea;
-        var all = new Rect(SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop, SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-        bool isOnScreen = _settings.Left is { } l && _settings.Top is { } t && all.Contains(new Point(l + Width / 2, t + 30));
-        Left = isOnScreen ? _settings.Left!.Value : area.Right - Width - 8;
-        Top = isOnScreen ? _settings.Top!.Value : area.Top + 8;
+        var from = _pin!.Place;
+        Handle(true);
+        try { DragMove(); }
+        finally { Handle(false); }
+        var to = _pin.Place;
+        if (to.Left == from.Left && to.Top == from.Top) return;
+        (_settings.X, _settings.Y) = (to.Left, to.Top);
+        _settings.Save();
+        _wasMoved = true;
+        Fit();
+        Stay();
     }
 
-    public void SetCompact(bool on) { _settings.Compact = on; _settings.Save(); Render(); }
+    private void Handle(bool isOn)
+    {
+        _isHandling = isOn;
+        _pin!.Hold(isOn);
+        if (!isOn && !IsActive) Activate();
+    }
+
+    private double Scale => VisualTreeHelper.GetDpi(this).DpiScaleX;
+
+    /// <summary>The free part of the screen the widget belongs to, in window coordinates.</summary>
+    private System.Drawing.Rectangle Area() =>
+        Forms.Screen.FromPoint(new System.Drawing.Point(_settings.X!.Value + (int)(Width * Scale / 2), _settings.Y!.Value + 40)).WorkingArea;
+
+    /// <summary>Keeps the whole widget on its screen. When it grows too tall it slides up, and back down later.</summary>
+    private void Stay()
+    {
+        if (_pin is null || _isHandling) return;
+        var r = _pin.Place;
+        var area = Area();
+        int edge = (int)((Shadow - 4) * Scale);
+        int left = Math.Max(area.Left - edge, Math.Min(_settings.X!.Value, area.Right + edge - r.Width));
+        int top = Math.Max(area.Top - edge, Math.Min(_settings.Y!.Value, area.Bottom + edge - r.Height));
+        if (left != r.Left || top != r.Top) _pin.MoveTo(left, top);
+    }
+
+    private void AddHandles(Grid shell)
+    {
+        var see = new FrameworkElementFactory(typeof(Border));
+        see.SetValue(Border.BackgroundProperty, new SolidColorBrush(Color.FromArgb(1, 0, 0, 0))); // fully clear would let clicks through
+        var template = new ControlTemplate(typeof(Thumb)) { VisualTree = see };
+
+        void Add(HorizontalAlignment h, VerticalAlignment v, Cursor cursor)
+        {
+            bool isBottom = h == HorizontalAlignment.Stretch, isSide = v == VerticalAlignment.Stretch;
+            var t = new Thumb
+            {
+                Template = template, HorizontalAlignment = h, VerticalAlignment = v, Cursor = cursor, Focusable = false,
+                Width = isBottom ? double.NaN : isSide ? 10 : 18, Height = isSide ? double.NaN : isBottom ? 10 : 18,
+                Margin = new Thickness(h == HorizontalAlignment.Left ? -4 : 0, 0, h == HorizontalAlignment.Right ? -4 : 0, isSide ? 0 : -4),
+            };
+            AutomationProperties.SetName(t, "Change size");
+            DesktopPin.Box box = default;
+            System.Drawing.Point grip = default;
+            double wide = 0, high = 0, scale = 1;
+            t.DragStarted += (_, _) =>
+            {
+                Handle(true);
+                (box, grip, wide, high, scale) = (_pin!.Place, Forms.Cursor.Position, ActualWidth, ActualHeight, Scale);
+            };
+            t.DragDelta += (_, _) =>
+            {
+                var at = Forms.Cursor.Position;
+                if (!isBottom)
+                {
+                    int dx = at.X - grip.X;
+                    _settings.Width = Width = Math.Round(Math.Clamp(wide + (h == HorizontalAlignment.Left ? -dx : dx) / scale, Narrowest, Widest));
+                    if (h == HorizontalAlignment.Left) _pin!.MoveTo(box.Right - (int)Math.Round(Width * scale), box.Top);
+                }
+                if (!isSide)
+                {
+                    _settings.Compact = false;
+                    _settings.Height = Math.Round(Math.Max(Shortest, high + (at.Y - grip.Y) / scale));
+                }
+                Fit();
+            };
+            t.DragCompleted += (_, _) =>
+            {
+                Handle(false);
+                var now = _pin!.Place;
+                (_settings.X, _settings.Y) = (now.Left, now.Top);
+                _settings.Save();
+                Fit();
+                Stay();
+            };
+            shell.Children.Add(t);
+        }
+        Add(HorizontalAlignment.Left, VerticalAlignment.Stretch, Cursors.SizeWE);
+        Add(HorizontalAlignment.Right, VerticalAlignment.Stretch, Cursors.SizeWE);
+        Add(HorizontalAlignment.Stretch, VerticalAlignment.Bottom, Cursors.SizeNS);
+        Add(HorizontalAlignment.Left, VerticalAlignment.Bottom, Cursors.SizeNESW);
+        Add(HorizontalAlignment.Right, VerticalAlignment.Bottom, Cursors.SizeNWSE);
+    }
+
+    /// <summary>
+    /// Shows as much as the chosen height holds. 0: limits and the current step. 1: every step, and the pace.
+    /// 2: the token chart. 3: the model list.
+    /// </summary>
+    private void Fit()
+    {
+        double screen = _pin is null ? double.PositiveInfinity : Area().Height / Scale - Chrome;
+        double room = _settings.Compact ? 0 : Math.Min(screen, _settings.Height - Chrome ?? double.PositiveInfinity);
+        var size = new Size(Width - Chrome, double.PositiveInfinity);
+        if (_chart is not null) { _chart.Height = LowChart; Remeasure(_chart); }
+        for (_level = 3; ; _level--)
+        {
+            foreach (var (part, level) in _parts.Concat(_taskParts))
+            {
+                part.Visibility = (level < 0 ? _level < -level : _level >= level) ? Visibility.Visible : Visibility.Collapsed;
+                Remeasure(part);
+            }
+            _body.Measure(size);
+            if (_level == 0 || _body.DesiredSize.Height <= room + 0.5) break;
+        }
+        // The chart takes the room that is left over.
+        if (_chart is not null && _level >= 2)
+            _chart.Height = Math.Clamp(LowChart + room - _body.DesiredSize.Height - 4, LowChart, _settings.Height is null ? UsualChart : TallChart);
+        if (_chart is not null) Remeasure(_chart);
+        _scroll.MaxHeight = _settings.Compact ? screen : Math.Max(Shortest - Chrome, room);
+        if (_sizeButton is null) return;
+        _sizeButton.Content = IsSmall ? "\uE70D" : "\uE70E";
+        _sizeButton.ToolTip = IsSmall ? "Show details" : "Small size";
+        AutomationProperties.SetName(_sizeButton, IsSmall ? "Show details" : "Small size");
+    }
+
+    /// <summary>WPF tells only the direct parent that a part changed size, and the whole content is measured here.</summary>
+    private void Remeasure(UIElement part)
+    {
+        for (DependencyObject? e = part; e is UIElement u; e = VisualTreeHelper.GetParent(e))
+        {
+            u.InvalidateMeasure();
+            if (e == _body) return;
+        }
+    }
+
+    public bool IsSmall => _level == 0;
+
+    public void ToggleSize()
+    {
+        _settings.Compact = !IsSmall;
+        Fit();
+        if (!_settings.Compact && IsSmall) { _settings.Height = null; Fit(); }
+        _settings.Save();
+    }
+
+    public void ResetSize()
+    {
+        (_settings.Width, _settings.Height, _settings.Compact) = (Settings.FirstWidth, null, false);
+        Width = _settings.Width;
+        _settings.Save();
+        Fit();
+    }
 
     public void SetOnTop(bool on) { _settings.OnTop = on; _settings.Save(); _pin?.Set(on); }
 
-    /// <summary>A short blink, so the user can spot the widget when they open it again.</summary>
-    public void Flash() => BeginAnimation(OpacityProperty,
-        new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(450)) { FillBehavior = FillBehavior.Stop });
+    /// <summary>Brings the widget in front of other windows, until the user clicks somewhere else.</summary>
+    public void Present()
+    {
+        Show();
+        Stay();
+        _pin?.Lift();
+        Activate();
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(450)) { FillBehavior = FillBehavior.Stop });
+    }
 
     public void OpenLinks()
     {
@@ -87,15 +282,151 @@ public sealed class MainWindow : Window
     {
         var now = DateTimeOffset.Now;
         _body.Children.Clear();
+        _parts.Clear();
+        _chart = null;
         _body.Children.Add(Header(now));
+        RenderTasks();
+        _body.Children.Add(_tasks);
         foreach (var v in _hub.Views) _body.Children.Add(Card(v, now));
         if (_hub.Views.Count == 0)
         {
-            var empty = Ui.Text(_hub.Ready ? "No LLMs found on this PC yet. Link one with the + button." : "Reading your usage…", 13, "Ink2", wrap: true);
+            var empty = Ui.Text(_hub.Ready ? "No LLMs found on this PC yet. Link one with the + button." : "Reading your usage\u2026", 13, "Ink2", wrap: true);
             empty.Margin = new Thickness(0, 14, 0, 4);
             _body.Children.Add(empty);
         }
-        if (!_settings.Compact) _body.Children.Add(Tokens(now));
+        var tokens = Tokens(now);
+        _parts.Add((tokens, 2));
+        _body.Children.Add(tokens);
+        Fit();
+    }
+
+    /// <summary>What Claude Code and Codex are working on, the current step and the ones around it.</summary>
+    private void RenderTasks()
+    {
+        _tasks.Children.Clear();
+        _taskParts.Clear();
+        if (!_settings.ShowTasks) return;
+        var now = DateTimeOffset.Now;
+        var list = _hub.Tasks;
+        if (list.Count == 0)
+        {
+            var none = Ui.Text("No task running right now", 12, "Ink2");
+            none.Margin = new Thickness(0, 8, 0, 0);
+            _taskParts.Add((none, 1));
+            _tasks.Children.Add(none);
+        }
+        for (int i = 0; i < Math.Min(3, list.Count); i++)
+        {
+            var card = TaskCard(list[i], now, i == 0);
+            if (i > 0 || !list[i].IsWorking) _taskParts.Add((card, 1)); // the smallest size has room for one
+            _tasks.Children.Add(card);
+        }
+        if (list.Count > 3)
+        {
+            var more = Ui.Text($"{list.Count - 3} more", 11, "Ink2");
+            more.Margin = new Thickness(16, 6, 0, 0);
+            _taskParts.Add((more, 1));
+            _tasks.Children.Add(more);
+        }
+        var line = new Border { Height = 1, Margin = new Thickness(0, 12, 0, 0) };
+        line.SetResourceReference(Border.BackgroundProperty, "Line");
+        if (!list.Any(t => t.IsWorking)) _taskParts.Add((line, 1));
+        _tasks.Children.Add(line);
+    }
+
+    private FrameworkElement TaskCard(TaskView t, DateTimeOffset now, bool isFirst)
+    {
+        string took = now - t.Started < TimeSpan.FromMinutes(1) ? "just started" : Fmt.Span(now - t.Started);
+        bool hasSteps = t.Steps.Count > 0;
+
+        FrameworkElement state;
+        if (t.NeedsYou)
+        {
+            var icon = Ui.Icon("\uE7BA", 12, "Warn");
+            icon.Margin = new Thickness(0, 0, 5, 0);
+            state = Ui.Row(icon, Ui.Text("Needs you", 12));
+        }
+        else if (t.IsWorking) state = Ui.Text(hasSteps ? $"Step {t.Number} of {t.Steps.Count}" : took, 12, hasSteps ? "Ink" : "Ink2");
+        else state = Ui.Text((t.IsFinished ? "Finished " : $"Paused at step {t.Number} of {t.Steps.Count}, ") + Fmt.When(t.Last, now), 12, "Ink2");
+        state.Margin = new Thickness(10, 0, 0, 0);
+
+        var name = Ui.Split(Ui.Dot(t.Slot), Ui.Text(t.Title, 13, bold: true));
+        Flip(name, GridLength.Auto);
+
+        var card = new StackPanel { Margin = new Thickness(0, 10, 0, 0), Background = Brushes.Transparent };
+        card.Children.Add(Ui.Split(name, state));
+
+        if (t.IsWorking && hasSteps)
+        {
+            var bar = new UniformGrid { Rows = 1, Height = 5, Margin = new Thickness(0, 8, -3, 0) };
+            foreach (var s in t.Steps)
+            {
+                var part = new Border { CornerRadius = new CornerRadius(2.5), Margin = new Thickness(0, 0, 3, 0), Opacity = s.State == StepState.Current ? 0.5 : 1 };
+                part.SetResourceReference(Border.BackgroundProperty, s.State == StepState.Pending ? "Track" : "S" + t.Slot);
+                bar.Children.Add(part);
+            }
+            card.Children.Add(bar);
+        }
+
+        if (t.IsWorking)
+        {
+            var current = Ui.Split(Ui.Text(hasSteps ? t.Steps[t.Number - 1].Text : t.Activity, 12, "Ink2"), Ui.Text(hasSteps ? took : "", 11, "Ink2"));
+            current.Margin = new Thickness(0, 6, 0, 0);
+            card.Children.Add(current);
+            if (isFirst && hasSteps)
+            {
+                _taskParts.Add((current, -1));
+                var steps = Steps(t, took);
+                _taskParts.Add((steps, 1));
+                card.Children.Add(steps);
+            }
+        }
+
+        var about = new List<string> { $"{t.App}: {t.Title}", $"Started {Fmt.When(t.Started, now)}" + (t.IsWorking ? $". Now: {t.Activity.ToLower(CultureInfo.CurrentCulture)}" : "") };
+        about.AddRange(t.Steps.Select((s, i) => $"{i + 1}. {s.Text}" + s.State switch { StepState.Done => " (done)", StepState.Current => " (now)", _ => "" }));
+        card.ToolTip = new TextBlock { Text = string.Join("\n", about) };
+        AutomationProperties.SetName(card, string.Join(". ", about));
+        return card;
+    }
+
+    /// <summary>Gives the left part this width and the right part the rest.</summary>
+    private static void Flip(Grid split, GridLength left)
+    {
+        split.ColumnDefinitions[0].Width = left;
+        split.ColumnDefinitions[1].Width = new GridLength(1, GridUnitType.Star);
+    }
+
+    private static StackPanel Steps(TaskView t, string took)
+    {
+        const int most = 8, around = 6;
+        var list = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+        void Row(FrameworkElement mark, string text, string ink, bool bold = false, string right = "")
+        {
+            mark.HorizontalAlignment = HorizontalAlignment.Left;
+            mark.Margin = new Thickness(0);
+            var r = Ui.Split(mark, Ui.Split(Ui.Text(text, 12, ink, bold), Ui.Text(right, 11, "Ink2")), new Thickness(0, 2, 0, 2));
+            Flip(r, new GridLength(18));
+            list.Children.Add(r);
+        }
+
+        bool isAll = t.Steps.Count <= most;
+        int from = isAll ? 0 : Math.Clamp(t.Number - 2, 0, t.Steps.Count - around), to = isAll ? t.Steps.Count : from + around;
+        if (from > 0) Row(Ui.Icon("\uE73E", 11), $"{from} earlier", "Ink2");
+        for (int i = from; i < to; i++)
+        {
+            var s = t.Steps[i];
+            if (s.State == StepState.Done) Row(Ui.Icon("\uE73E", 11), s.Text, "Ink2");
+            else if (s.State == StepState.Current)
+            {
+                Row(Ui.Dot(t.Slot), s.Text, "Ink", true, took);
+                var doing = Ui.Text(t.Activity, 11, "Ink2");
+                doing.Margin = new Thickness(18, 0, 0, 3);
+                list.Children.Add(doing);
+            }
+            else Row(Ui.Ring(), s.Text, "Ink2");
+        }
+        if (to < t.Steps.Count) Row(Ui.Ring(), $"{t.Steps.Count - to} more", "Ink2");
+        return list;
     }
 
     private Grid Header(DateTimeOffset now)
@@ -103,10 +434,11 @@ public sealed class MainWindow : Window
         var title = Ui.Text("AI usage", 15, bold: true);
         var when = Ui.Text(_hub.Ready ? "Updated " + Fmt.When(_hub.UpdatedAt, now) : "Reading your logs…", 11, "Ink2");
         when.Margin = new Thickness(8, 3, 0, 0);
+        _sizeButton = Ui.IconButton("\uE70E", "Small size", ToggleSize);
         var buttons = Ui.Row(
             Ui.IconButton("\uE710", "Link an LLM", OpenLinks),
             Ui.IconButton("\uE72C", "Refresh now", () => _ = _hub.Refresh(true)),
-            Ui.IconButton(_settings.Compact ? "\uE70D" : "\uE70E", _settings.Compact ? "Show details" : "Small size", () => SetCompact(!_settings.Compact)),
+            _sizeButton,
             Ui.IconButton("\uE712", "More options", () => _menu?.Invoke()));
         buttons.Margin = new Thickness(0, 0, -8, 0);
         return Ui.Split(Ui.Row(title, when), buttons);
@@ -156,15 +488,16 @@ public sealed class MainWindow : Window
             card.Children.Add(grid);
         }
 
-        void Line(string? s, bool isProblem = false)
+        void Line(string? s, bool isProblem = false, int level = 0)
         {
             if (string.IsNullOrEmpty(s)) return;
             var t = Ui.Text(s, 12, isProblem ? "Ink" : "Ink2", wrap: true);
             t.Margin = new Thickness(0, 6, 0, 0);
+            if (level > 0) _parts.Add((t, level));
             card.Children.Add(t);
         }
         Line(v.Headline);
-        if (!_settings.Compact) Line(Pace.Sentence(v, now));
+        Line(Pace.Sentence(v, now), level: 1);
         Line(v.Note, v.IsProblem);
         return card;
     }
@@ -268,7 +601,7 @@ public sealed class MainWindow : Window
         panel.Children.Add(sub);
         if (recs.Count == 0) return panel;
 
-        var chart = new ColumnChart { Margin = new Thickness(0, 10, 0, 0) };
+        var chart = _chart = new ColumnChart { Margin = new Thickness(0, 10, 0, 0) };
         chart.Set(buckets, shown.Select(v => "S" + v.Slot).ToList());
         AutomationProperties.SetName(chart, $"New tokens, {name}: " + string.Join(", ", shown.Select((v, s) => $"{v.Name} {Fmt.Tokens(sums.Sum(b => b[s]))}")));
         panel.Children.Add(chart);
@@ -290,7 +623,9 @@ public sealed class MainWindow : Window
             for (int s = 0; s < values.Count; s++) values[s].Text = Fmt.Tokens(i < 0 ? sums.Sum(b => b[s]) : buckets[i].Values[s]);
         };
 
-        panel.Children.Add(Models(recs));
+        var models = Models(recs);
+        _parts.Add((models, 3));
+        panel.Children.Add(models);
         return panel;
     }
 

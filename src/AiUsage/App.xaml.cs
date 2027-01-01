@@ -15,13 +15,14 @@ namespace AiUsage;
 
 public partial class App : Application
 {
-    private const string InstanceName = "AiUsageWidget.Show";
+    // One copy for each data folder, so a test copy can run beside the real one.
+    private static readonly string InstanceName = "AiUsageWidget.Show" + (Environment.GetEnvironmentVariable("AI_USAGE_DATA") is { } data ? "." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(data)))[..12] : "");
 
     private readonly Hub _hub = new();
     private Settings _settings = new();
     private MainWindow? _window;
     private Forms.NotifyIcon? _tray;
-    private DispatcherTimer? _timer;
+    private DispatcherTimer? _timer, _watchTimer;
     private EventWaitHandle? _show;
     private bool _exiting;
 
@@ -35,6 +36,9 @@ public partial class App : Application
         if (Arg("--snapshot") is { } picture)
         {
             var s = new Settings { Compact = e.Args.Contains("--compact"), Days = int.Parse(Arg("--days") ?? "1", CultureInfo.InvariantCulture) };
+            if (Arg("--width") is { } wide) s.Width = double.Parse(wide, CultureInfo.InvariantCulture);
+            if (Arg("--height") is { } high) s.Height = double.Parse(high, CultureInfo.InvariantCulture);
+            await _hub.Watch(true);
             await _hub.Start();
             if (Arg("--dump") is { } dump) Dump(dump);
             new MainWindow(_hub, s, null).Snapshot(picture);
@@ -63,6 +67,10 @@ public partial class App : Application
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         _timer.Tick += async (_, _) => await _hub.Refresh(false);
         _hub.Changed += UpdateTray;
+        _watchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _watchTimer.Tick += async (_, _) => await _hub.Watch(_settings.ShowTasks);
+        _watchTimer.Start();
+        await _hub.Watch(_settings.ShowTasks);
         await _hub.Start();
         _timer.Start();
     }
@@ -77,14 +85,19 @@ public partial class App : Application
             await Task.Delay(4000);
             if (!_exiting) OpenWindow();
         };
+        _window.Covered += ExplainCovering;
         _window.Show();
     }
 
-    private void ShowWidget()
+    private void ShowWidget() => _window?.Present();
+
+    /// <summary>Said once: the widget lives on the desktop, so open windows can hide it.</summary>
+    private void ExplainCovering()
     {
-        if (_window is null) return;
-        _window.Show();
-        _window.Flash();
+        if (_settings.KnowsAboutCovering) return;
+        _settings.KnowsAboutCovering = true;
+        _settings.Save();
+        _tray?.ShowBalloonTip(10000, "The widget is behind your windows", "It sits on the desktop. Press Win+D to see it, or click here to keep it on top.", Forms.ToolTipIcon.None);
     }
 
     private void AddTray()
@@ -92,6 +105,7 @@ public partial class App : Application
         using var stream = GetResourceStream(new Uri("pack://application:,,,/app.ico"))!.Stream;
         _tray = new Forms.NotifyIcon { Icon = new Icon(stream, Forms.SystemInformation.SmallIconSize), Text = "AI Usage", Visible = true };
         _tray.MouseClick += (_, a) => { if (a.Button == Forms.MouseButtons.Left) ShowWidget(); };
+        _tray.BalloonTipClicked += (_, _) => _window?.SetOnTop(true);
         _tray.ContextMenuStrip = Menu();
     }
 
@@ -125,7 +139,15 @@ public partial class App : Application
         Item("Refresh now", () => _ = _hub.Refresh(true));
         Item("Link an LLM…", () => _window?.OpenLinks());
         m.Items.Add(new Forms.ToolStripSeparator());
-        Item("Small size", () => _window?.SetCompact(!_settings.Compact), _settings.Compact);
+        Item("Small size", () => _window?.ToggleSize(), _window?.IsSmall);
+        Item("Reset size", () => _window?.ResetSize());
+        Item("Show current tasks", async () =>
+        {
+            _settings.ShowTasks = !_settings.ShowTasks;
+            _settings.Save();
+            await _hub.Watch(_settings.ShowTasks);
+            _window?.Render();
+        }, _settings.ShowTasks);
         Item("Keep on top of other windows", () => _window?.SetOnTop(!_settings.OnTop), _settings.OnTop);
         Item("Start with Windows", () => AutoStart.IsOn = !AutoStart.IsOn, AutoStart.IsOn);
         m.Items.Add(new Forms.ToolStripSeparator());

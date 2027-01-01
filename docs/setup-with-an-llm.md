@@ -126,6 +126,7 @@ This prints a report without any keys in it.
 - Drag it anywhere. Drag an edge to see more or less.
 - **+ Add** adds another service. The gear has the settings and a help page, including **Keep on top of other windows** and **Start with Windows**.
 - A Windows message tells them before a limit runs out. The gear turns that off.
+- **Show on your phone…**, in the menu when they right-click the widget, shows a code to scan. Everything in the widget is then on their phone too, and they can change services from there. Android also has an app with a [home screen widget](phone.md#android-widget). An iPhone gets a page that can [notify them](phone.md#iphone). Leave it to them to turn on: it sends their figures and the names and steps of their current tasks, encrypted, straight to the phone on their Wi-Fi or through ntfy.sh, and notifications for an iPhone through Apple. Whoever scans the code can see and change these things, so don't take a picture of it.
 - It looks for a new version once a day and updates itself. **Update by itself**, under the gear, turns that off.
 
 ## Remove it

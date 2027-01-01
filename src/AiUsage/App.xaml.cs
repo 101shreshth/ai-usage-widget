@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Drawing;
 using System.Globalization;
@@ -40,7 +41,7 @@ public partial class App : Application
         base.OnStartup(e);
         _args = e.Args;
         _settings = Settings.Load();
-        bool isLook = Has("--snapshot") || Has("--check") || Has("--status") || Has("--link-snapshot") || Has("--options-snapshot") || Has("--setup-snapshot");
+        bool isLook = Has("--snapshot") || Has("--check") || Has("--status") || Has("--link-snapshot") || Has("--options-snapshot") || Has("--setup-snapshot") || Has("--phone-figures");
         Ui.Zoom = isLook ? double.Parse(Arg("--zoom") ?? "1", CultureInfo.InvariantCulture) : Math.Clamp(_settings.TextSize, 1, 1.3);
         Theme.Apply(Has("--dark") || (!Has("--light") && Theme.IsDark(_settings)));
 
@@ -91,9 +92,12 @@ public partial class App : Application
         if (Arg("--width") is { } wide) s.Width = double.Parse(wide, CultureInfo.InvariantCulture);
         if (Arg("--height") is { } high) s.Height = double.Parse(high, CultureInfo.InvariantCulture);
         if (Arg("--dump") is { } dump) Dump(dump);
+        Phone.Mine = s;
+        if (Arg("--phone-figures") is { } phone) File.WriteAllText(phone, Phone.Json(_hub, DateTimeOffset.Now, true, 0, Has("--direct")));
+        if (Has("--phone-page")) s.PhoneKey = Secret.Protect(Phone.NewKey()); // a picture never shows the real code
         if (Arg("--snapshot") is { } picture) new MainWindow(_hub, s, null).Snapshot(picture);
         if (Arg("--link-snapshot") is { } link) new LinkWindow(_hub, KindInfo.All.FirstOrDefault(k => k.Code == Arg("--kind")), _hub.LinkList.FirstOrDefault(l => l.Name == Arg("--change")), Has("--mine")).Snapshot(link);
-        if (Arg("--options-snapshot") is { } options) new SettingsWindow(s, Has("--help-page")).Snapshot(options);
+        if (Arg("--options-snapshot") is { } options) new SettingsWindow(s, Has("--help-page") ? "help" : Has("--phone-page") || Has("--phone-off-page") ? "phone" : "").Snapshot(options);
         if (Arg("--setup-snapshot") is { } setup) new SetupWindow(Has("--goodbye")).Snapshot(setup);
     }
 
@@ -111,6 +115,7 @@ public partial class App : Application
             isRunning,
             startsWithWindows = AutoStart.IsOn,
             updatesItself = Settings.Load().AutoUpdate,
+            showsOnPhone = Settings.Load().PhoneKey is not null,
             claudeFound = claude is not null,
             claudeLimitsWork = claude?.Limits.Count > 0,
             services = _hub.Views.Select(v => new
@@ -208,12 +213,17 @@ public partial class App : Application
             await _hub.Refresh(false);
             if (_settings.AutoUpdate && Setup.IsPackaged && DateTimeOffset.Now >= _nextCheck && _window is not { IsInUse: true }) await CheckForUpdate(false);
         };
-        _hub.Changed += () => { UpdateTray(); Alert(); };
+        _hub.Changed += () => { UpdateTray(); Alert(); _ = _phone?.Push(); _ = Phone.Send(_hub, Secret.Read(_settings.PhoneKey)); };
+        Phone.Mine = _settings;
+        OpenLine();
         _watchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _watchTimer.Tick += async (_, _) =>
         {
             await _hub.Reload();
             await _hub.Watch(_settings.ShowTasks);
+            if (_phone is not null) await _phone.Push();
+            PhonePush.Look(_hub, _settings);
+            if (_settings.PhoneKey is not null && Phone.HasNews(_hub)) await Phone.Send(_hub, Secret.Read(_settings.PhoneKey));
         };
         _watchTimer.Start();
         await _hub.Watch(_settings.ShowTasks);
@@ -314,6 +324,115 @@ public partial class App : Application
     }
 
     internal void SetOnTop(bool isOn) => _window?.SetOnTop(isOn);
+    /// <summary>On makes a new code. Off tells the phones to forget the figures.</summary>
+    internal async Task SetPhone(bool isOn)
+    {
+        string? old = Secret.Read(_settings.PhoneKey), key = isOn ? Phone.NewKey() : null;
+        _settings.PhoneKey = Secret.Protect(key);
+        _settings.Save();
+        (_settings.Phones, _settings.PhoneHeard, _settings.PhoneSince, _settings.Pushes, _settings.PushKey) = (new(), new(), null, new(), null);
+        if (_phone is not null) await _phone.Tell(Phone.Off());
+        OpenLine();
+        if (old is not null) await Phone.Stop(old);
+        await Phone.Send(_hub, key, true);
+    }
+
+    private PhoneLine? _phone;
+
+    /// <summary>The names of the phones that are connected over the Wi-Fi now.</summary>
+    internal static List<string> PhonesOnLine() => (Current as App)?._phone?.Names.ToList() ?? new();
+
+    /// <summary>A setting changed that the phone should know.</summary>
+    internal static void TellPhone() { if (Current is App { _phone: { } phone }) _ = phone.Push(); }
+
+    private void OpenLine()
+    {
+        _phone?.Dispose();
+        _phone = Secret.Read(_settings.PhoneKey) is { } key && !Paths.ReadOnly ? new PhoneLine(key, _hub, _settings, Answer) : null;
+    }
+
+    private Higgsfield.Begun? _signingIn;
+
+    /// <summary>
+    /// The user signs in to Higgsfield on the phone. First this PC makes the address of the page, and the phone opens it. Then
+    /// the phone hands back what the page answered. That is of use only to this PC, which keeps the sign-in.
+    /// </summary>
+    private async Task<string?> SignIn(PhoneAsk a, LinkConfig? link)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        if (a.Number("port") is > 1023 and < 65536 and var port)
+        {
+            _signingIn = await Higgsfield.Begin((int)port, limit.Token);
+            a.Open = _signingIn.Page;
+            return null;
+        }
+        if (_signingIn is not { } b || a.Text("state") != b.State || a.Text("answer") is not { Length: > 0 and < 4000 } code) return "This sign-in has ended. Try again.";
+        _signingIn = null;
+        var next = new LinkConfig { Kind = LinkKind.Higgsfield, Name = KindInfo.Of(LinkKind.Higgsfield).DefaultName };
+        if (link?.Kind == LinkKind.Higgsfield) next.TakeFrom(link); else link = null;
+        next.Key = await Higgsfield.Finish(b, code, limit.Token);
+        var tried = await Links.Read(next);
+        if (tried.IsRefused) return tried.Note;
+        // A sign-in that worked is kept when only the reading failed. The widget says so and tries again by itself.
+        if (link is null) { next.IsChanged = false; await _hub.AddLink(next); }
+        else { link.TakeFrom(next); await _hub.ChangeLink(link); }
+        return null;
+    }
+
+    /// <summary>Does what the user tapped on the phone. Returns what went wrong, or null.</summary>
+    private async Task<string?> Answer(PhoneAsk a)
+    {
+        const string gone = "That service is no longer on the widget.";
+        if (_settings.PhoneOnlyLooks && a.Do is not ("refresh" or "push")) return "Your PC lets phones only look. You can change that on its Phone page.";
+        LinkConfig? link = a.Text("service") is { Length: > 0 } id ? _hub.LinkList.Find(l => Phone.Ref(l) == id) : null;
+        switch (a.Do)
+        {
+            case "refresh":
+                await _hub.Refresh(true);
+                return null;
+            case "push": return await PhonePush.Answer(a, _settings);
+            case "tap":
+                if (link?.Kind != LinkKind.Counter) return gone;
+                await _hub.Tap(link, a.Number("by") < 0 ? -1 : 1, a.At);
+                return null;
+            case "set":
+                if (a.Flag("alerts") is { } alerts) { _settings.Alerts = alerts; _settings.Save(); }
+                if (a.Flag("tasks") is { } tasks) { _settings.ShowTasks = tasks; _settings.Save(); await _hub.Watch(tasks); _window?.Render(); }
+                return null;
+            case "remove":
+                if (link is null) return gone;
+                _hub.RemoveLink(link);
+                return null;
+            case "sign-in":
+                if (!a.IsDirect) return "To sign in, connect your phone to the same Wi-Fi as your PC.";
+                try { return await SignIn(a, link); }
+                catch (LinkException e) { return e.Message; }
+                catch (Exception e) when (e is System.Net.Http.HttpRequestException or OperationCanceledException) { return "Couldn\u2019t reach Higgsfield. Check your PC\u2019s internet connection."; }
+            case "add" or "change":
+                if (a.Do == "change" && link is null) return gone;
+                if (a.Do == "add" && KindInfo.All.FirstOrDefault(k => k.Code == a.Text("code")) is not { Kind: not (LinkKind.Feed or LinkKind.Higgsfield) }) return "Add this one on your PC.";
+                // A key never goes through someone else's server, not even encrypted.
+                if (a.Has("key") && !a.IsDirect) return "To send a key, connect your phone to the same Wi-Fi as your PC.";
+                var kind = link is null ? KindInfo.All.First(k => k.Code == a.Text("code")) : KindInfo.Of(link.Kind);
+                var next = new LinkConfig { Kind = kind.Kind, Name = link?.Name ?? kind.DefaultName };
+                if (link is not null) next.TakeFrom(link);
+                if (a.Text("name")?.Trim() is { Length: > 0 and <= 30 } name) next.Name = name;
+                if (a.Has("limit")) next.Limit = a.Number("limit") is > 0 and < 1e9 and var limit ? limit : null;
+                if (a.Text("period") is "5h" or "day" or "week" or "month") next.Period = a.Text("period")!;
+                if (a.Text("key")?.Trim() is { Length: > 0 and < 2000 } key) next.Key = key;
+                if (kind.NeedsKey && next.Key is null) return "It needs a key.";
+                if (link is null || next.KeyProtected != link.KeyProtected)
+                {
+                    var tried = await Links.Read(next);
+                    if (tried.IsProblem) return tried.Note ?? "That didn\u2019t work.";
+                }
+                if (link is null) { next.IsChanged = false; await _hub.AddLink(next); }
+                else { link.TakeFrom(next); await _hub.ChangeLink(link); }
+                return null;
+            default: return "The widget on your PC is older than this app. Update it there.";
+        }
+    }
+
     internal void LookForUpdate() => _ = CheckForUpdate(true);
     internal void ResetPlace() => _window?.ResetPlace();
 
@@ -325,6 +444,7 @@ public partial class App : Application
         var news = Alerts.Check(_hub.Views, _settings.Told, DateTimeOffset.Now);
         if (JsonSerializer.Serialize(_settings.Told) != before) _settings.Save();
         if (!_settings.Alerts || news.Count == 0) return;
+        foreach (var n in news) { Phone.Told.Add((DateTimeOffset.Now, n.Title, n.Text)); PhonePush.Tell(_settings, n.Title, n.Text); }
         Say(news[0].Title, string.Join("\n", news.Skip(1).Select(n => n.Title + ".").Prepend(news[0].Text)), ShowWidget);
     }
 
@@ -383,8 +503,9 @@ public partial class App : Application
         Item("Refresh now", () => _ = _hub.Refresh(true));
         m.Items.Add(new Forms.ToolStripSeparator());
         Item("Add a service\u2026", () => _window?.OpenLinks());
+        Item("Show on your phone\u2026", () => _window?.OpenSettings("phone"));
         Item("Settings\u2026", () => _window?.OpenSettings());
-        Item("Help", () => _window?.OpenSettings(true));
+        Item("Help", () => _window?.OpenSettings("help"));
         m.Items.Add(new Forms.ToolStripSeparator());
         Item("Exit", Quit);
     }

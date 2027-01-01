@@ -41,6 +41,8 @@ A small Windows desktop widget for everything you use AI for: how much is left o
 
 **Before you run out**, a Windows message tells you, and another one when you can go on. Each is shown once.
 
+**On your phone**, if you turn it on: scan a code, and all of this is there too, live. Android gets a home screen widget, and the task on the lock screen. An iPhone gets a page that can notify you. [More](#see-it-on-your-phone)
+
 Drag an edge to see more or less. It sits on the desktop behind your other windows, stays visible when you press Win+D, and follows the Windows light or dark setting.
 
 <p align="center">
@@ -98,6 +100,16 @@ Claude Code uses [Git](https://git-scm.com/download/win) to fetch plugins. If yo
 claude plugin install usage-bridge --marketplace 101shreshth/ai-usage-widget
 ```
 
+## See it on your phone
+
+Right-click the widget, choose **Show on your phone…** and scan the code with your phone's camera. Everything in the widget is then on your phone too, with no account: the task in progress with its steps, limits, tokens, credits and costs. You can count messages, refresh and change services from there.
+
+**On Android**, a small free app adds a real widget, shows the running task on your lock screen, and warns you before something runs out. On your Wi-Fi it is connected straight to your PC, so a step shows about two seconds after it happens. **On an iPhone** it is a page for your home screen, which can notify you when a task needs you, before something runs out and, if you like, at each step. A widget is possible through the free app Scriptable.
+
+Your PC has to be on to send new figures. They are encrypted before they leave it, and only a phone that has scanned the code can read them. [How to set it up, and how it works](docs/phone.md)
+
+<img src="docs/images/phone.png" alt="The page on a phone, connected live: a task on step 3 of 5 with its steps, other chats and Claude's limits in dark mode, and the tokens of the last 30 days as a chart in light mode" width="440">
+
 ## Add a service
 
 Press **+ Add** on the widget, then pick a service or search for it. The window shows each step, opens the right page for the key, and checks the key before it is saved.
@@ -147,8 +159,9 @@ Tasks are shown for Claude Code (in the terminal or the desktop app) and Codex o
 
 - **It never reads your sign-in.** The widget does not open Claude's or Codex's credential files, and does not ask you to log in.
 - **It keeps counts, not conversations.** To count tokens it reads the log files that Claude Code and Codex already keep on your PC. It stores token counts, model names and times, never message text.
-- **Task names stay in memory.** To show the task in progress it also reads chat titles or project folder names, the steps of the plan, and which kind of tool is running. These are never saved or sent. To turn this off, press the gear and untick **Show what Claude and Codex are working on**.
-- **It sends nothing about you.** There is no tracking. The widget goes online for two things: services you add yourself, and a check for a new version on GitHub once a day. To turn the check off, press the gear and untick **Update by itself**.
+- **Task names stay in memory.** To show the task in progress it also reads chat titles or project folder names, the steps of the plan, and which kind of tool is running. These are never saved. They leave your PC only if you turn on **Show on your phone**, and then encrypted. To turn this off, press the gear and untick **Show what Claude and Codex are working on**.
+- **It sends nothing about you unless you ask.** There is no tracking. The widget goes online for services you add yourself, and to check for a new version on GitHub once a day. To turn the check off, press the gear and untick **Update by itself**.
+- **Your phone is off until you turn it on.** Then your figures are encrypted on this PC and sent straight to the app on your Wi-Fi, or through ntfy.sh, a free message service that can't read them. Whoever has scanned the code can also count messages and change services, unless you untick **Let the phone change things too**. [What is sent](docs/phone.md#who-can-see-the-figures)
 - **Keys and sign-ins are encrypted** with Windows data protection, so only your Windows account on this PC can read them. Each one is sent only to its own service.
 - **Higgsfield's sign-in allows more than the widget uses.** Higgsfield offers apps one kind of access, which could also create things. The widget only asks for your balance and your list of transactions.
 - **Wispr Flow's dictations are never opened.** Only the word counts and your plan are read, from its settings file.
@@ -167,6 +180,7 @@ Tasks are shown for Claude Code (in the terminal or the desktop app) and Codex o
 | Go back to the first size and place | The gear, then **Reset size and place** |
 | Keep it above other windows | The gear, then **Keep on top of other windows** |
 | Stop the messages about limits | The gear, then untick **Tell me before something runs out** |
+| See it on your phone | Right-click it, then **Show on your phone…** |
 | Hide it | Right-click it, then **Hide widget** |
 | Show it again | Click its icon by the clock |
 | Get a new version now | The gear, then **Check for updates** |

@@ -18,6 +18,11 @@ Bug reports and pull requests are welcome. When you report a problem, please rem
 | `src/AiUsage/ClaudePlugin.cs` | The "Turn on limits" button |
 | `src/AiUsage/LinkWindow.cs` | The "Add a service" window |
 | `src/AiUsage/SettingsWindow.cs` | Settings and help |
+| `src/AiUsage/Phone.cs`, `QrCode.cs` | Sending the figures to the phone, and the code to scan |
+| `src/AiUsage/PhoneLine.cs` | The direct connection to the phone, and what the phone asks for |
+| `src/AiUsage/PhonePush.cs` | Notifications for the page on an iPhone |
+| `docs/phone` | The page on the phone, and the iPhone widget for Scriptable. See [On your phone](docs/phone.md) |
+| `android` | The Android widget, its notifications and updates, and an app around the same page |
 | `src/AiUsage/Setup.cs`, `SetupWindow.cs`, `Updater.cs` | Installing, removing and updating |
 | `src/AiUsage/App.xaml.cs` | Startup, commands, the tray icon and the menu |
 | `src/AiUsage/Desktop.cs` | Staying on the desktop, coming to the front while it is dragged, colors, starting with Windows |
@@ -37,6 +42,18 @@ dotnet run --project src/AiUsage -c Release -- --snapshot C:\Temp\widget.png --d
 With `AI_USAGE_DATA` set, installing and "Start with Windows" use that folder and a test key in the registry, so they never touch your own icons or settings. `AI_USAGE_TEST_SERVER`, set to an address on your own PC, receives every request instead of the real services. The path then starts with the name of the real server.
 
 One copy of the widget runs for each data folder. With `AI_USAGE_DATA` set as above, a test copy can run beside your own. Sample tasks count as active for 20 minutes, so make the data again if they are gone.
+
+## Build the Android app
+
+You need Java 17 or later, the Android SDK with platform 35, and Gradle 8.9. `ANDROID_HOME` has to say where the SDK is.
+
+```powershell
+gradle -p android testDebugUnitTest assembleDebug
+```
+
+The app itself uses no packages, and the page inside it is copied from `docs/phone` when it is built. The tests open a message that the PC widget made from the sample data, and lay the widget out from the smallest size to the largest. With `aiusage.pictures` set to a folder, as a system property of the tests, they also draw it. On Windows, Android's tools need a folder with a short path.
+
+GitHub tests and builds the app on each push, but doesn't sign it. The key that signs releases is kept by the maintainer and is never in this repository or on GitHub. An app that you build and sign yourself can't update the released one: remove that first.
 
 ## Add a service
 

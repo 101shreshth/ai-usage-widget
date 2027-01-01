@@ -334,10 +334,10 @@ public sealed partial class MainWindow : Window
         Ui.Present(_links);
     }
 
-    public void OpenSettings(bool isHelp = false)
+    public void OpenSettings(string page = "")
     {
-        if (_options is { IsLoaded: true }) { _options.Show(isHelp); _options.Activate(); return; }
-        _options = new SettingsWindow(_settings, isHelp) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        if (_options is { IsLoaded: true }) { _options.Show(page); _options.Activate(); return; }
+        _options = new SettingsWindow(_settings, page) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
         Ui.Present(_options);
     }
 
@@ -413,6 +413,7 @@ public sealed partial class MainWindow : Window
         var others = _hub.Views.Where(v => v.Tab != Tab.Overview && (v.Big is not null || v.IsProblem)).ToList();
         if (others.Count > 0 || _hub.Tokens(now.AddDays(-30)).Count > 0) AddPart(Others(others, now), 1);
         if (_menu is not null && _hub.Ready && mine.Count > 0 && _hub.LinkList.Count == 0 && !_settings.HideMore) AddPart(More(), 2);
+        else if (_menu is not null && _hub.Ready && mine.Count > 0 && _settings.PhoneKey is null && !_settings.HidePhone) AddPart(OnPhone(), 2);
     }
 
     /// <summary>A part that is left out when the widget is too small for it.</summary>

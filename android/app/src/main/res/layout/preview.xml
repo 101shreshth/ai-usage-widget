@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the widget picker shows. Made-up figures. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" style="@style/Widget">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="17dp" android:layout_height="10dp" android:scaleType="fitStart" android:src="@drawable/dot_s1" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Plan the garden" android:textColor="@color/ink" android:textSize="15sp" android:fontFamily="sans-serif-medium" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="Step 3 of 5" android:textColor="@color/soft" android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="12dp" android:layout_marginEnd="-3dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="0dp" android:layout_height="6dp" android:layout_marginEnd="3dp" android:layout_weight="1" android:background="@drawable/track" android:backgroundTint="@color/s1" />
+        <ImageView android:layout_width="0dp" android:layout_height="6dp" android:layout_marginEnd="3dp" android:layout_weight="1" android:background="@drawable/track" android:backgroundTint="@color/s1" />
+        <ImageView android:layout_width="0dp" android:layout_height="6dp" android:layout_marginEnd="3dp" android:layout_weight="1" android:background="@drawable/track" android:alpha="0.5" android:backgroundTint="@color/s1" />
+        <ImageView android:layout_width="0dp" android:layout_height="6dp" android:layout_marginEnd="3dp" android:layout_weight="1" android:background="@drawable/track" />
+        <ImageView android:layout_width="0dp" android:layout_height="6dp" android:layout_marginEnd="3dp" android:layout_weight="1" android:background="@drawable/track" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="1dp" android:paddingBottom="1dp">
+        <ImageView android:layout_width="17dp" android:layout_height="10dp" android:scaleType="fitStart" android:src="@drawable/mark_done" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Measure the beds" android:textColor="@color/soft" android:textSize="13sp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="1dp" android:paddingBottom="1dp">
+        <ImageView android:layout_width="17dp" android:layout_height="10dp" android:scaleType="fitStart" android:src="@drawable/dot_s1" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Choose the plants" android:textColor="@color/ink" android:textSize="13sp" android:fontFamily="sans-serif-medium" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="1dp" android:paddingBottom="1dp">
+        <ImageView android:layout_width="17dp" android:layout_height="10dp" android:scaleType="fitStart" android:src="@drawable/mark_next" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Draw the plan" android:textColor="@color/soft" android:textSize="13sp" />
+    </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingTop="3dp" android:paddingBottom="3dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+                <ImageView android:layout_width="9dp" android:layout_height="9dp" android:layout_marginEnd="8dp" android:src="@drawable/dot_s1" />
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="horizontal">
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="Claude" android:textColor="@color/ink" android:textSize="14sp" android:fontFamily="sans-serif-medium" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="5-hour" android:textColor="@color/soft" android:textSize="14sp" android:layout_marginStart="6dp" />
+                </LinearLayout>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="until 11:00" android:textColor="@color/soft" android:textSize="13sp" android:layout_marginStart="8dp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:text="38%" android:textColor="@color/ink" android:textSize="14sp" android:layout_marginStart="8dp" android:fontFamily="sans-serif-medium" />
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="7dp" android:layout_marginTop="4dp" android:background="@drawable/track" android:orientation="horizontal" android:weightSum="100">
+                <ImageView android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="38" android:background="@drawable/track" android:backgroundTint="@color/s1" />
+            </LinearLayout>
+        </LinearLayout>
+</LinearLayout>

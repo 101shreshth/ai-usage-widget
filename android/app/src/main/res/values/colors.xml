@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same as docs/phone/phone.css -->
+<resources>
+    <color name="ground">#f6f6f6</color>
+    <color name="card">#ffffff</color>
+    <color name="track">#ececec</color>
+    <color name="ink">#191919</color>
+    <color name="soft">#5f5f5f</color>
+    <color name="warn">#fbb315</color>
+    <color name="crit">#d32f30</color>
+    <color name="s0">#257de0</color>
+    <color name="s1">#f47230</color>
+    <color name="s2">#00b894</color>
+    <color name="s3">#f2a600</color>
+    <color name="s4">#ee7fac</color>
+    <color name="s5">#008a17</color>
+    <color name="s6">#6a4ce2</color>
+    <color name="s7">#ec4647</color>
+    <color name="s">#8a8a8a</color>
+    <color name="icon">#1A1A1A</color>
+</resources>

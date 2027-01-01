@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+
+- New: everything in the widget on your phone, live, Android or iPhone: the task in progress with its steps, limits, tokens, credits and costs. Right-click the widget, choose **Show on your phone…** and scan the code. It needs no account. Everything is encrypted, and it is off until you turn it on
+- New: an Android app with a home screen widget. On your Wi-Fi it connects straight to your PC. It can show the running task on your lock screen, tell you when a task needs you or something runs out, and update itself
+- New: on an iPhone, the page can notify you when a task needs you, when something runs out and, if you like, at each step. It also offers a widget for the free app Scriptable
+- New: from the phone you can refresh, count messages, switch alerts and tasks, and add, change or remove services. The Android app can also sign in to Higgsfield. **Let the phone change things too**, on the Phone page of the settings, turns that off
+
 ## 1.3.0
 
 Easier to read and to set up.

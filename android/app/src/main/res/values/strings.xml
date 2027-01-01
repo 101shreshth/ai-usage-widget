@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">AI Usage</string>
+    <string name="about">Your AI limits, tokens, credits and costs, sent by the widget on your PC</string>
+</resources>

@@ -122,6 +122,20 @@ public sealed class Settings
     public bool KnowsBars { get; set; }
     /// <summary>The user closed the suggestions for more services.</summary>
     public bool HideMore { get; set; }
+    /// <summary>The offer to see this on a phone was closed.</summary>
+    public bool HidePhone { get; set; }
+    /// <summary>A phone sees everything but can change nothing here.</summary>
+    public bool PhoneOnlyLooks { get; set; }
+    /// <summary>The key in the QR code for the phone, encrypted. Null when the phone is off. See Phone.</summary>
+    public string? PhoneKey { get; set; }
+    /// <summary>The phones that said where they are on the Wi-Fi. See PhoneLine.</summary>
+    public List<PhoneAt> Phones { get; set; } = new();
+    /// <summary>What they asked for and was done, so that nothing is done twice, and the last message read on ntfy.sh.</summary>
+    public List<string> PhoneHeard { get; set; } = new();
+    public string? PhoneSince { get; set; }
+    /// <summary>The phones that get notifications while their page is closed, and the PC's key for that, encrypted. See PhonePush.</summary>
+    public List<PushTo> Pushes { get; set; } = new();
+    public string? PushKey { get; set; }
 
     public static Settings Load()
     {

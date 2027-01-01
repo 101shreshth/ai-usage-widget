@@ -39,18 +39,30 @@ public static class Higgsfield
 
     // ---- signing in ----
 
+    /// <summary>A sign-in that waits for the person. Only who began it can finish it, as the verifier never leaves this PC.</summary>
+    /// <param name="Page">Higgsfield's own page, where the person signs in.</param>
+    public sealed record Begun(string Page, string State, string Verifier, string Redirect, string ClientId, string? ClientSecret, string TokenUrl);
+
     /// <summary>Opens the browser and waits for the person to approve. Returns what the link stores, to be encrypted.</summary>
     public static async Task<string> SignIn(CancellationToken stop)
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var b = await Begin(((IPEndPoint)listener.LocalEndpoint).Port, stop);
+        if (Links.IsTest) _ = Links.Http.GetAsync(Links.At(b.Page), stop);
+        else Process.Start(new ProcessStartInfo(b.Page) { UseShellExecute = true })?.Dispose();
+        return await Finish(b, await WaitForCode(listener, b.State, stop), stop);
+    }
+
+    /// <param name="port">Where the browser brings the answer, on the device that it runs on: this PC, or the phone.</param>
+    public static async Task<Begun> Begin(int port, CancellationToken stop)
     {
         var about = await GetJson("https://mcp.higgsfield.ai/.well-known/oauth-protected-resource/mcp", stop);
         string issuer = about.GetProperty("authorization_servers")[0].GetString() ?? "";
         var server = await GetJson(Own(issuer) + "/.well-known/oauth-authorization-server", stop);
         string authorize = Own(Links.Text(server, "authorization_endpoint")), token = Own(Links.Text(server, "token_endpoint")), register = Own(Links.Text(server, "registration_endpoint"));
 
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        string redirect = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/callback";
-
+        string redirect = $"http://127.0.0.1:{port}/callback";
         using var asked = await Links.Http.PostAsync(Links.At(register), Json(new
         {
             client_name = "AI Usage Widget", client_uri = "https://github.com/" + Setup.Repo, redirect_uris = new[] { redirect },
@@ -64,14 +76,15 @@ public static class Higgsfield
         string challenge = Url64(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
         string page = $"{authorize}?response_type=code&client_id={Uri.EscapeDataString(id)}&redirect_uri={Uri.EscapeDataString(redirect)}&scope={Uri.EscapeDataString(Scope)}"
             + $"&state={state}&code_challenge={challenge}&code_challenge_method=S256&resource={Uri.EscapeDataString(Server)}";
-        if (Links.IsTest) _ = Links.Http.GetAsync(Links.At(page), stop);
-        else Process.Start(new ProcessStartInfo(page) { UseShellExecute = true })?.Dispose();
+        return new Begun(page, state, verifier, redirect, id, Links.Text(client, "client_secret"), token);
+    }
 
-        string code = await WaitForCode(listener, state, stop);
-        var s = new Session { ClientId = id, ClientSecret = Links.Text(client, "client_secret"), TokenUrl = token };
+    public static async Task<string> Finish(Begun b, string code, CancellationToken stop)
+    {
+        var s = new Session { ClientId = b.ClientId, ClientSecret = b.ClientSecret, TokenUrl = b.TokenUrl };
         await Exchange(s, new()
         {
-            ["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = redirect, ["code_verifier"] = verifier, ["resource"] = Server,
+            ["grant_type"] = "authorization_code", ["code"] = code, ["redirect_uri"] = b.Redirect, ["code_verifier"] = b.Verifier, ["resource"] = Server,
         }, stop);
         return JsonSerializer.Serialize(s);
     }

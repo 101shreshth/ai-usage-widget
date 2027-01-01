@@ -40,6 +40,7 @@ The widget follows the logs of chats that were active in the last half hour.
 - **Steps** come from the plan the AI keeps for itself: the task list in Claude Code, or the plan in Codex. A step is done when the AI says so, so treat it as a guide.
 - **Needs you** appears when Claude asks a question or wants a plan approved. Permission prompts are not in the log, so they do not show.
 - Finished tasks stay for 10 minutes.
+- With [the phone](phone.md) turned on, these chats and their steps are sent there, encrypted. Otherwise they never leave the PC.
 
 A chat without a name is shown under the name of its project folder. Names and steps are kept in memory only.
 
@@ -66,7 +67,7 @@ Each service is asked only through the address it documents for this. None of th
 - **The bar for credits** needs to know how many your plan includes. ElevenLabs says so. For Higgsfield and Runway you can fill it in under **More options** when you add them.
 - If a service can't be reached, its last figures stay, with a warning.
 
-Signing in to Higgsfield opens your browser on Higgsfield's own page (OAuth with PKCE). The widget registers itself with Higgsfield at that moment, listens on your PC for the answer, and keeps the resulting tokens encrypted. To end the access, remove Higgsfield from the widget, and remove "AI Usage Widget" in your Higgsfield account if it is listed there.
+Signing in to Higgsfield opens your browser on Higgsfield's own page (OAuth with PKCE). The widget registers itself with Higgsfield at that moment, listens on your PC for the answer, and keeps the resulting tokens encrypted. You can also sign in [from the Android app](phone.md#change-things-from-your-phone). To end the access, remove Higgsfield from the widget, and remove "AI Usage Widget" in your Higgsfield account if it is listed there.
 
 ## Installing and updating
 
@@ -101,6 +102,10 @@ If 40% of the time has passed and 50% of the limit is used, the average speed le
 
 The widget shows a Windows message when a limit, credits or a budget runs low, is likely to run out early, is almost used up, or is used up, and when you can go on after that. Each is shown once for each period. What was said is kept in `settings.json`, so a restart doesn't repeat it. They can be turned off in the settings.
 
+## On your phone
+
+Off until you turn it on. The figures are encrypted on this PC. On your Wi-Fi the PC connects straight to the Android app. Otherwise they wait on ntfy.sh until the phone fetches them. What you tap on the phone comes back the same way, and the PC does it. Notifications for an iPhone go through Apple, encrypted for that page. The key is only in the QR code. [On your phone](phone.md) says what is sent and how.
+
 ## Prices
 
 The dollar figure uses API list prices stored in [`Model.cs`](../src/AiUsage/Model.cs). Claude's come from the [Claude pricing page](https://platform.claude.com/docs/en/about-claude/pricing), read on 31 December 2026. GPT-6.3 Astra's come from price-tracking sites on the same day, not from OpenAI directly. Prices change, so treat the figure as a guide.
@@ -113,7 +118,7 @@ All in the `.ai-usage` folder inside your user folder:
 | --- | --- |
 | `claude-limits.json` | The latest limits from the plugin |
 | `history.bin` | Token counts, and how far each log has been read |
-| `settings.json` | Position, size, your settings, and which messages were shown |
+| `settings.json` | Position, size, your settings, which messages were shown, your phones' names, their addresses on your Wi-Fi and where to send their notifications, and the keys for them, encrypted for your Windows account |
 | `links.json` | Services you added, with keys and sign-ins encrypted for your Windows account |
 | `app` | The app, if you installed it |
 

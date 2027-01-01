@@ -203,10 +203,11 @@ public sealed class Hub
         Changed?.Invoke();
     }
 
-    public async Task Tap(LinkConfig link, int change)
+    /// <param name="at">When, if the phone counted it while this PC was off.</param>
+    public async Task Tap(LinkConfig link, int change, DateTimeOffset? at = null)
     {
         Sync();
-        if (change > 0) link.Taps.Add(DateTimeOffset.Now.ToUnixTimeSeconds());
+        if (change > 0) link.Taps.Add((at ?? DateTimeOffset.Now).ToUnixTimeSeconds());
         else if (link.Taps.Count > 0) link.Taps.RemoveAt(link.Taps.Count - 1);
         long old = DateTimeOffset.Now.AddDays(-40).ToUnixTimeSeconds();
         link.Taps.RemoveAll(t => t < old);

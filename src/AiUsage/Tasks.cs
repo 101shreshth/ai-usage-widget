@@ -33,7 +33,8 @@ public sealed record TaskView(string Path, int Slot, string App, string Title, b
 
 /// <summary>
 /// Follows the newest Claude Code and Codex logs to see which chat is working, on which step, and when it stops.
-/// Chat titles and steps stay in memory: they are never saved or sent.
+/// Chat titles and steps stay in memory and are never saved. They leave this PC only encrypted, for the user's own phone
+/// and only if the user turned that on: see Phone.cs.
 /// </summary>
 public sealed class TaskWatch
 {

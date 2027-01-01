@@ -160,10 +160,17 @@ public sealed partial class MainWindow
     private FrameworkElement More()
     {
         bool hasWispr = System.IO.File.Exists(Paths.WisprFlow);
-        var add = Ui.Button("Add a service", false, () => OpenLinks());
-        (add.FontSize, add.Padding, add.Margin) = (12, new Thickness(10, 4, 10, 4), new Thickness(10, 0, 0, 0));
-        var close = Ui.IconButton("\uE8BB", "Hide this", () => { _settings.HideMore = true; _settings.Save(); Render(); });
-        string text = (hasWispr ? "Wispr Flow is on this PC. Add it here, or " : "Add ") + "Higgsfield, ElevenLabs, OpenAI and others.";
-        return new StackPanel { Children = { Line(14, 10), Ui.Split(Ui.Text(text, 12, "Ink2", wrap: true), Ui.Row(add, close), new Thickness(0, 0, -8, 0)) } };
+        return Offer((hasWispr ? "Wispr Flow is on this PC. Add it here, or " : "Add ") + "Higgsfield, ElevenLabs, OpenAI and others.", "Add a service", () => OpenLinks(), () => _settings.HideMore = true);
+    }
+
+    /// <summary>Until the phone is on, or the user has closed this.</summary>
+    private FrameworkElement OnPhone() => Offer("See this live on your phone too.", "Show me how", () => OpenSettings("phone"), () => _settings.HidePhone = true);
+
+    private FrameworkElement Offer(string text, string label, Action go, Action hide)
+    {
+        var button = Ui.Button(label, false, go);
+        (button.FontSize, button.Padding, button.Margin) = (12, new Thickness(10, 4, 10, 4), new Thickness(10, 0, 0, 0));
+        var close = Ui.IconButton("\uE8BB", "Hide this", () => { hide(); _settings.Save(); Render(); });
+        return new StackPanel { Children = { Line(14, 10), Ui.Split(Ui.Text(text, 12, "Ink2", wrap: true), Ui.Row(button, close), new Thickness(0, 0, -8, 0)) } };
     }
 }

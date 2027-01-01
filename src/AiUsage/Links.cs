@@ -40,15 +40,23 @@ public sealed class LinkConfig
     [JsonIgnore]
     public string? Key
     {
-        get
-        {
-            if (KeyProtected is null) return null;
-            try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(KeyProtected), null, DataProtectionScope.CurrentUser)); }
-            catch (CryptographicException) { return null; }
-            catch (FormatException) { return null; }
-        }
-        set => KeyProtected = string.IsNullOrEmpty(value) ? null
-            : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(value), null, DataProtectionScope.CurrentUser));
+        get => Secret.Read(KeyProtected);
+        set => KeyProtected = Secret.Protect(value);
+    }
+}
+
+/// <summary>Text that only this Windows account on this PC can read back.</summary>
+public static class Secret
+{
+    public static string? Protect(string? text) => string.IsNullOrEmpty(text) ? null
+        : Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(text), null, DataProtectionScope.CurrentUser));
+
+    public static string? Read(string? kept)
+    {
+        if (kept is null) return null;
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(kept), null, DataProtectionScope.CurrentUser)); }
+        catch (CryptographicException) { return null; }
+        catch (FormatException) { return null; }
     }
 }
 

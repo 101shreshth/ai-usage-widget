@@ -66,10 +66,11 @@ public readonly record struct UsageRec(
 public static class Paths
 {
     // AI_USAGE_HOME and AI_USAGE_DATA point the widget at other folders, for tests and sample pictures.
-    public static readonly string Home = Environment.GetEnvironmentVariable("AI_USAGE_HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    // GetFullPath turns / into \, or the installed app would not recognise its own folder.
+    public static readonly string Home = Path.GetFullPath(Environment.GetEnvironmentVariable("AI_USAGE_HOME") ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
     public static readonly string Claude = Environment.GetEnvironmentVariable("CLAUDE_CONFIG_DIR") ?? Path.Combine(Home, ".claude");
     public static readonly string Codex = Environment.GetEnvironmentVariable("CODEX_HOME") ?? Path.Combine(Home, ".codex");
-    public static readonly string Data = Environment.GetEnvironmentVariable("AI_USAGE_DATA") ?? Path.Combine(Home, ".ai-usage");
+    public static readonly string Data = Path.GetFullPath(Environment.GetEnvironmentVariable("AI_USAGE_DATA") ?? Path.Combine(Home, ".ai-usage"));
     /// <summary>Set for commands that only look, so they never write over what the running widget saves.</summary>
     public static bool ReadOnly;
     public static string WisprFlow => Path.Combine(Environment.GetEnvironmentVariable("AI_USAGE_HOME") is null

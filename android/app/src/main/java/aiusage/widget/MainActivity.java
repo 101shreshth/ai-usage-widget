@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
     private FrameLayout frame;
     private WebView page; // null when this phone can't show it: see plain
     private boolean wasGone, isReady; // ready: the page has run
+    private boolean isNew; // just connected, and the widget, which is what the user came for, is not offered yet
     private String part; // what was tapped on the widget, until the page shows it: a service, or nothing for the top
     private volatile String problem; // what went wrong with an update
 
@@ -143,6 +144,7 @@ public final class MainActivity extends Activity {
         Live.start(this);
         news();
         showPart();
+        frame.post(this::offerWidget);
     }
 
     private void showPart() {
@@ -198,7 +200,14 @@ public final class MainActivity extends Activity {
         refresh();
         Live.start(this);
         news();
-        if (Widget.ids(this).length == 0) frame.post(this::addWidget); // what the user came for
+        isNew = Widget.ids(this).length == 0;
+        frame.post(this::offerWidget);
+    }
+
+    private void offerWidget() {
+        if (!isNew || !isOpen) return; // not on the screen, such as when the phone was locked meanwhile: once it is back
+        isNew = false;
+        addWidget();
     }
 
     private void refresh() {
@@ -287,7 +296,9 @@ public final class MainActivity extends Activity {
 
     private void addWidget() {
         AppWidgetManager m = getSystemService(AppWidgetManager.class);
-        if (m.isRequestPinAppWidgetSupported() && m.requestPinAppWidget(new ComponentName(this, Widget.class), null, null)) return;
+        try {
+            if (m.isRequestPinAppWidgetSupported() && m.requestPinAppWidget(new ComponentName(this, Widget.class), null, null)) return;
+        } catch (IllegalStateException e) { isNew = true; return; } // it has just left the screen
         new AlertDialog.Builder(this).setTitle("Add the widget").setMessage("Touch and hold an empty place on your home screen, tap Widgets, and choose AI Usage.").setPositiveButton("OK", null).show();
     }
 

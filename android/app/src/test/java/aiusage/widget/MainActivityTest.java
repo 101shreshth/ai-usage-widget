@@ -16,6 +16,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.util.Collections;
 import java.util.Map;
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -33,6 +34,8 @@ public final class MainActivityTest {
     private final Context c = RuntimeEnvironment.getApplication();
 
     @Before public void start() { Sync.relay = "http://127.0.0.1:9/"; } // nothing answers there
+
+    @After public void leave() { Line.use(c, "app", false); } // or the app would stay open for the next tests
 
     private static Intent link(String s) { return new Intent(Intent.ACTION_VIEW, Uri.parse(s)).addCategory(Intent.CATEGORY_BROWSABLE); }
 
@@ -94,6 +97,22 @@ public final class MainActivityTest {
         assertEquals("the code works all the same", ONE, Sync.key(c));
         assertTrue(words(frame), words(frame).contains("Connected to your PC.") && words(frame).contains("Add the widget") && words(frame).contains("Show tasks on the lock screen"));
         a.pause().resume().stop().restart().start().resume().pause().stop().destroy();
+    }
+
+    /** Android ends an app that asks for this while it isn't on the screen, such as when the phone was locked meanwhile. */
+    @Test public void offersTheWidgetOnlyWhileItIsOnTheScreen() {
+        ActivityController<MainActivity> a = Robolectric.buildActivity(MainActivity.class, link("aiusage://connect/" + ONE)).create().start().visible();
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertEquals(ONE, Sync.key(c));
+        assertNull("not behind the lock screen", ShadowAlertDialog.getLatestDialog());
+        a.resume();
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        AlertDialog offer = (AlertDialog) ShadowAlertDialog.getLatestDialog();
+        assertTrue("once it is back", offer != null && offer.isShowing());
+        offer.dismiss();
+        a.pause().resume();
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertSame("only once", offer, ShadowAlertDialog.getLatestDialog());
     }
 
     @Test public void showsWhatWasTappedOnTheWidget() {

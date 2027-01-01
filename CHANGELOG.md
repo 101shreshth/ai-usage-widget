@@ -10,6 +10,7 @@ Quicker on the phone.
 - Tapping the task or a limit on the Android widget opens exactly that, wherever the page was before
 - The page stays where you are reading when something above it changes
 - Fixed: on phones with an older browser, the charts had no bars
+- Fixed: the Android app closed by itself when the phone was locked, or you left the app, right after connecting
 
 ## 1.4.0
 

@@ -239,6 +239,7 @@ public final class LineTest {
             String page = visit(port, "/callback?code=c0de%2F1&state=s1");
             assertTrue(page, page.startsWith("HTTP/1.1 200") && page.contains("You are signed in") && page.contains("aiusage://connect/") && !page.contains("c0de"));
             JSONObject got = new JSONObject(pc.hear());
+            if (got.getString("do").equals("hello")) got = new JSONObject(pc.hear()); // where the door is, which can come late
             assertEquals("sign-in", got.getString("do"));
             assertEquals("c0de/1", got.getString("answer"));
             assertEquals("s1", got.getString("state"));

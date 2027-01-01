@@ -46,9 +46,12 @@ final class Direct {
         new Thread(this::wait_, "door").start();
     }
 
-    /** The same port as last time, so that the PC finds it again without being told. */
+    /** The same port as last time, so that the PC finds it again without being told. One that was just shut is free a moment later. */
     private static ServerSocket open(InetAddress at, int port) throws IOException {
-        for (int p : port > 0 ? new int[] { port, 0 } : new int[] { 0 }) {
+        int last = 0;
+        for (int p : port > 0 ? new int[] { port, port, port, port, 0 } : new int[] { 0 }) {
+            if (p > 0 && p == last) try { Thread.sleep(30); } catch (InterruptedException e) { /* then without waiting */ }
+            last = p;
             ServerSocket s = new ServerSocket();
             try { s.setReuseAddress(true); s.bind(new InetSocketAddress(at, p), MOST); return s; }
             catch (IOException e) { s.close(); if (p == 0) throw e; }

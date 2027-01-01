@@ -25,8 +25,8 @@ The event comes after each reply, and whenever a limit moves by a whole percent.
 
 ## Counting tokens
 
-- **New tokens** are input, output, and tokens written to the cache.
-- **Cached tokens** are earlier parts of a chat being read again. They are often a hundred times larger than the new ones and cost far less, so they are shown separately.
+- **The total** is input, output, and tokens written to the cache.
+- **Cached tokens** are earlier parts of a chat being read again. They are often a hundred times larger than the new ones and cost far less, so they are left out of the total. They have their own line, **Read again**, at the end of the Tokens tab, and their cost is part of the dollar figure.
 - Claude Code logs one reply several times, once for each part of it, and again in resumed chats. The widget counts each message ID once.
 - Codex logs a running total for each session. The widget adds up the increases. Codex also logs a second, slightly different tally, so totals can differ from other tools by a few percent.
 
@@ -63,10 +63,10 @@ Each service is asked only through the address it documents for this. None of th
 
 - **Days are counted in UTC**, as the services do on their bills. Around midnight, today's spending can sit under yesterday or tomorrow.
 - **Credits are not added up across services**, because each one counts them differently.
-- **The bar for credits** needs to know how many your plan includes. ElevenLabs says so. For Higgsfield and Runway you can fill it in when you link them.
+- **The bar for credits** needs to know how many your plan includes. ElevenLabs says so. For Higgsfield and Runway you can fill it in under **More options** when you add them.
 - If a service can't be reached, its last figures stay, with a warning.
 
-Signing in to Higgsfield opens your browser on Higgsfield's own page (OAuth with PKCE). The widget registers itself with Higgsfield at that moment, listens on your PC for the answer, and keeps the resulting tokens encrypted. To end the access, remove the link, and remove "AI Usage Widget" in your Higgsfield account if it is listed there.
+Signing in to Higgsfield opens your browser on Higgsfield's own page (OAuth with PKCE). The widget registers itself with Higgsfield at that moment, listens on your PC for the answer, and keeps the resulting tokens encrypted. To end the access, remove Higgsfield from the widget, and remove "AI Usage Widget" in your Higgsfield account if it is listed there.
 
 ## Installing and updating
 
@@ -84,16 +84,22 @@ For scripts, and for [assistants that set it up](setup-with-an-llm.md):
 | --- | --- |
 | `--install --quiet` | Installs without a window. Also takes `--autostart` and `--no-desktop-icon` |
 | `--uninstall --quiet` | Removes it and keeps your settings and links |
-| `--add <service>` | Links a service, or opens the window for it when it needs a key. Takes `--name`, `--limit`, `--period` and `--source` for the counter and the usage feed |
+| `--add <service>` | Adds a service, or opens the window for it when it needs a key. Takes `--name`, `--limit`, `--period` and `--source` for the counter and the usage feed |
 | `--status [file]` | Prints what is set up and what needs attention, as JSON without keys |
 
 ## Size
 
-The height decides what is shown. The smallest size has the limits and the current step. Then come every step and the pace, then the token chart, then the model list. On the other tabs the order is the same: figures first, then charts, then lists. Room that is left over makes the chart taller. On a screen that is too short for everything, the last parts are left out.
+The height decides what is shown. The smallest size has the answer at the top, anything that needs fixing, the limits and the current step. Then come a line for each of the other tabs, then every step, then other tasks and the pace. On the other tabs the order is figures first, then charts, then lists. Room that is left over makes the chart taller.
+
+When parts are left out because of the height you chose, a line at the end says so. **Show all** there, or pulling the edge down as far as it goes, lets the widget grow with what there is to show. On a screen that is too short for everything, the last parts are left out.
 
 ## Pace
 
-If 40% of the time has passed and 50% of the limit is used, the average speed leads to 125% by the reset, so the widget says when it runs out. It assumes you carry on at the average speed since the window opened. Nothing is predicted in the first 4% of a window, because there is too little to go on.
+If 40% of the time has passed and 50% of the limit is used, the average speed leads to 125% by the reset, so the widget says when it runs out. It assumes you carry on at the average speed since the window opened. Nothing is predicted in the first 4% of a window, or before 40% of the limit is used, because there is too little to go on. Until then the widget only says that a limit is going fast.
+
+## Messages before something runs out
+
+The widget shows a Windows message when a limit, credits or a budget runs low, is likely to run out early, is almost used up, or is used up, and when you can go on after that. Each is shown once for each period. What was said is kept in `settings.json`, so a restart doesn't repeat it. They can be turned off in the settings.
 
 ## Prices
 
@@ -107,8 +113,8 @@ All in the `.ai-usage` folder inside your user folder:
 | --- | --- |
 | `claude-limits.json` | The latest limits from the plugin |
 | `history.bin` | Token counts, and how far each log has been read |
-| `settings.json` | Position, size and the choices in the menu |
-| `links.json` | Services you linked, with keys and sign-ins encrypted for your Windows account |
+| `settings.json` | Position, size, your settings, and which messages were shown |
+| `links.json` | Services you added, with keys and sign-ins encrypted for your Windows account |
 | `app` | The app, if you installed it |
 
-"Start with Windows" adds one entry, `AiUsageWidget`, to the current user's Run key in the registry. You choose it in the setup window or the menu.
+"Start with Windows" adds one entry, `AiUsageWidget`, to the current user's Run key in the registry. You choose it in the setup window or the settings.

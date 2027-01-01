@@ -27,7 +27,7 @@ public sealed class LimitWindow
         Elapsed(at) is { } e && e >= 0.04 ? Percent / e : null;
 }
 
-public enum Tab { Overview, Credits, Api }
+public enum Tab { Overview, Tokens, Credits, Api }
 
 /// <summary>Money spent with one model on one day, UTC.</summary>
 public readonly record struct SpendRec(DateTime Day, string Model, double Usd);
@@ -110,6 +110,18 @@ public sealed class Settings
     public bool WantsDesktopIcon { get; set; }
     /// <summary>A copy the user chose to run without installing.</summary>
     public string? RunFrom { get; set; }
+    /// <summary>Say so when a limit, credits or a budget is about to run out.</summary>
+    public bool Alerts { get; set; } = true;
+    /// <summary>What has been said already, so that nothing is said twice. See Alerts.</summary>
+    public Dictionary<string, Said> Told { get; set; } = new();
+    /// <summary>"light", "dark", or null to follow Windows.</summary>
+    public string? Look { get; set; }
+    /// <summary>1 is the usual size.</summary>
+    public double TextSize { get; set; } = 1;
+    /// <summary>The user has read what the line on a bar means.</summary>
+    public bool KnowsBars { get; set; }
+    /// <summary>The user closed the suggestions for more services.</summary>
+    public bool HideMore { get; set; }
 
     public static Settings Load()
     {
@@ -160,7 +172,10 @@ public static class Prices
     };
 
     /// <summary>Null when the model has no price on file.</summary>
-    public static double? Cost(in UsageRec r)
+    public static double? Cost(in UsageRec r) => Parts(r) is { } p ? p.Read + p.Wrote + p.Saved + p.Again : null;
+
+    /// <summary>What each kind of token would cost: new text read, text written, text saved for reuse, and text read again.</summary>
+    public static (double Read, double Wrote, double Saved, double Again)? Parts(in UsageRec r)
     {
         P p;
         if (r.Model.StartsWith("claude-haiku-5-5", StringComparison.Ordinal))
@@ -175,8 +190,8 @@ public static class Prices
             if (i < 0) return null;
             p = Table[i].Price;
         }
-        double usd = (r.Input * p.In + r.Write5m * p.W5 + r.Write1h * p.W1h + r.CacheRead * p.Read + r.Output * p.Out) / 1e6;
-        return r.Fast ? usd * 2 : usd;
+        double k = (r.Fast ? 2 : 1) / 1e6;
+        return (r.Input * p.In * k, r.Output * p.Out * k, (r.Write5m * p.W5 + r.Write1h * p.W1h) * k, r.CacheRead * p.Read * k);
     }
 }
 
@@ -225,6 +240,9 @@ public static class Fmt
         };
     }
 
+    /// <summary>The same, to follow words such as "resets": "at 14:00", "tomorrow 14:00".</summary>
+    public static string At(DateTimeOffset at, DateTimeOffset now) => at.ToLocalTime().Date == now.ToLocalTime().Date ? "at " + When(at, now) : When(at, now);
+
     public static string Model(string id)
     {
         if (id.StartsWith("claude-", StringComparison.Ordinal))
@@ -245,28 +263,88 @@ public static class Fmt
     }
 }
 
+/// <summary>How a limit stands, from nothing to do to nothing left.</summary>
+public enum Standing { Fine, Low, Fast, Almost, Out }
+
+/// <summary>Turns percentages into what a person wants to know: does it last, and if not, until when.</summary>
 public static class Pace
 {
-    /// <summary>The limit most likely to stop you, in one plain sentence.</summary>
-    public static string? Sentence(ProviderView p, DateTimeOffset now)
+    /// <summary>Below this share used, a fast start says little about how it ends.</summary>
+    private const double Enough = 40;
+
+    /// <summary>When the limit is used up if use carries on at the average speed so far, or null when it lasts until the reset.</summary>
+    public static DateTimeOffset? RunsOut(LimitWindow l, DateTimeOffset now)
     {
-        var full = p.Limits.Where(l => l.Percent >= 99.5).OrderByDescending(l => l.ResetsAt).FirstOrDefault();
-        if (full is not null)
-            return full.ResetsAt is { } back
-                ? $"{full.Label} limit reached. Back {Fmt.When(back, now)}."
-                : $"{full.Label} limit reached.";
-
         // Measured to now, not to the last reading: no new reading means nothing more was used.
-        var worst = p.Limits.Select(l => (l, est: l.Projected(now))).Where(x => x.est is not null && x.l.Percent > 0)
-            .OrderByDescending(x => x.est).FirstOrDefault();
-        if (worst.l is null) return null;
+        if (l.Percent is < Enough or >= 99.5 || l.Projected(now) is not >= 100) return null;
+        var start = l.ResetsAt!.Value - l.Length!.Value;
+        return now + (now - start) * ((100 - l.Percent) / l.Percent);
+    }
 
-        double projected = worst.est!.Value;
-        if (projected < 100)
-            return $"{worst.l.Label}: on pace for about {projected:0}% by reset.";
+    public static Standing Of(LimitWindow l, DateTimeOffset now) =>
+        l.Percent >= 99.5 ? Standing.Out : l.Percent >= 95 ? Standing.Almost : RunsOut(l, now) is not null ? Standing.Fast
+        : l.Percent >= 80 && l.Elapsed(now) is null ? Standing.Low : Standing.Fine;
 
-        var start = worst.l.ResetsAt!.Value - worst.l.Length!.Value;
-        var hit = now + (now - start) * ((100 - worst.l.Percent) / worst.l.Percent);
-        return $"{worst.l.Label}: at this pace, runs out {Fmt.When(hit, now)}.";
+    /// <summary>Used up faster than the time passes, but with too much left to raise an alarm.</summary>
+    public static bool IsAhead(LimitWindow l, DateTimeOffset now) => Of(l, now) == Standing.Fine && l.Percent >= 5 && l.Elapsed(now) is { } e && l.Percent > e * 100;
+
+    /// <summary>For a limit that <see cref="IsAhead"/>.</summary>
+    public static string Ahead(ProviderView v, LimitWindow l) => $"{v.Name}{(v.Name.EndsWith('s') ? "\u2019" : "\u2019s")} {Name(l)} is going fast, but {100 - l.Percent:0}% is left.";
+
+    /// <summary>The limit most likely to stop you.</summary>
+    public static LimitWindow? Worst(ProviderView v, DateTimeOffset now) => v.Limits.OrderByDescending(l => Of(l, now)).ThenByDescending(l => l.Percent).FirstOrDefault();
+
+    public static Standing Of(ProviderView v, DateTimeOffset now) => Worst(v, now) is { } l ? Of(l, now) : Standing.Fine;
+
+    public static string Word(Standing s) => s switch
+    {
+        Standing.Out => "Used up", Standing.Almost => "Almost used up", Standing.Fast => "Runs out early", Standing.Low => "Running low", _ => "On track",
+    };
+
+    /// <summary>What stands above a bar: "Weekly limit", "Credits", "Monthly budget", or the name a usage file gave.</summary>
+    public static string Title(LimitWindow l) => l.Label switch
+    {
+        "Used" => "Credits", "Budget" => "Monthly budget",
+        _ => l.Length is not null && !l.Label.Contains(' ') ? l.Label + " limit" : l.Label,
+    };
+
+    private static string Name(LimitWindow l)
+    {
+        string s = l.Label == "Budget" ? "budget" : Title(l).ToLower(CultureInfo.CurrentCulture);
+        return s is "credits" or "budget" || s.EndsWith("limit", StringComparison.Ordinal) ? s : s + " limit";
+    }
+
+    /// <summary>What is wrong in a few words, such as "Claude’s weekly limit is used up". Null when nothing is.</summary>
+    public static string? Head(ProviderView v, LimitWindow l, DateTimeOffset now, bool withName)
+    {
+        string name = Name(l), be = name == "credits" ? "are" : "is";
+        string who = !withName ? "The " + name : name is "credits" or "budget" ? $"{v.Name} {name}" : $"{v.Name}{(v.Name.EndsWith('s') ? "’" : "’s")} {name}";
+        return Of(l, now) switch
+        {
+            Standing.Out => $"{who} {be} used up", Standing.Almost => $"{who} {be} almost used up",
+            Standing.Fast => $"{who} may run out early", Standing.Low => $"{who} {be} running low", _ => null,
+        };
+    }
+
+    /// <summary>The sentence after the head: until when, or from when again.</summary>
+    public static string Detail(LimitWindow l, DateTimeOffset now)
+    {
+        bool isMany = Name(l) == "credits", isBudget = l.Label == "Budget";
+        string left = $"{Math.Max(1, 100 - l.Percent):0}% is left.", reset = l.ResetsAt is { } r ? Fmt.At(r, now) : "";
+        string starts = reset.Length == 0 ? "" : isBudget ? $" A new month starts {reset}." : isMany ? $" They start over {reset}." : $" It resets {reset}.";
+        return Of(l, now) switch
+        {
+            Standing.Out => isBudget ? $"{l.Detail} spent.{starts}" : reset.Length > 0 ? $"You can go on {reset}." : isMany ? "None are left." : "Nothing is left.",
+            Standing.Fast => $"At this speed it is used up {Fmt.At(RunsOut(l, now)!.Value, now)}, {Fmt.Span(l.ResetsAt!.Value - RunsOut(l, now)!.Value)} before {(isBudget ? "the month ends" : isMany ? "they start over" : "it resets")}.",
+            _ => left + starts,
+        };
+    }
+
+    /// <summary>For a card: how its worst limit stands, or null when there is nothing worth saying.</summary>
+    public static string? Sentence(ProviderView v, DateTimeOffset now)
+    {
+        if (Worst(v, now) is not { } l) return null;
+        if (Head(v, l, now, false) is { } head) return l.ResetsAt is null ? null : $"{head}. {Detail(l, now)}";
+        return l.Percent >= 80 && l.ResetsAt is not null && !IsAhead(l, now) ? $"At this speed, the {Name(l)} lasts until it resets." : null;
     }
 }

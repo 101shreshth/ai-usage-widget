@@ -26,6 +26,14 @@ public sealed class LinkConfig
     public string Period { get; set; } = "day";
     public List<long> Taps { get; set; } = new();
 
+    /// <summary>Copies everything but the identity. True when the figures have to be read again.</summary>
+    public bool TakeFrom(LinkConfig o)
+    {
+        bool isNew = (Name, KeyProtected, Source, Limit, Period) != (o.Name, o.KeyProtected, o.Source, o.Limit, o.Period) || !Taps.SequenceEqual(o.Taps);
+        (Name, KeyProtected, Source, Limit, Period, Taps) = (o.Name, o.KeyProtected, o.Source, o.Limit, o.Period, o.Taps.ToList());
+        return isNew;
+    }
+
     /// <summary>Set when reading renewed a sign-in, so that the new one gets saved.</summary>
     [JsonIgnore] public bool IsChanged { get; set; }
 
@@ -46,33 +54,52 @@ public sealed class LinkConfig
 
 /// <param name="Code">The name used on the command line.</param>
 /// <param name="KeyPage">Where the service hands out its keys.</param>
-public sealed record KindInfo(LinkKind Kind, string Code, Tab Tab, string Title, string About, string KeyLabel = "", string LimitLabel = "", string? Name = null, string? KeyPage = null)
+/// <param name="KeyStep">What to do on that page, in one or two sentences.</param>
+/// <param name="Words">Other words people may search for.</param>
+public sealed record KindInfo(LinkKind Kind, string Code, Tab Tab, string Title, string About, string KeyLabel = "", string LimitLabel = "", string? Name = null, string? KeyPage = null, string KeyStep = "", string Words = "")
 {
-    private const string Budget = "Monthly budget in $ (optional)", PlanCredits = "Credits your plan gives each month (optional)";
+    private const string Budget = "Monthly budget in $", PlanCredits = "Credits your plan gives each month";
 
     public static readonly KindInfo[] All =
     {
-        new(LinkKind.Higgsfield, "higgsfield", Tab.Credits, "Higgsfield", "Credits left on your plan, and what used them. You sign in on Higgsfield's own page.", LimitLabel: PlanCredits),
-        new(LinkKind.WisprFlow, "wispr-flow", Tab.Credits, "Wispr Flow", "Words dictated this week. Read from the app on this PC, and never what you said."),
-        new(LinkKind.ElevenLabs, "elevenlabs", Tab.Credits, "ElevenLabs", "Credits used and left, and when they start over.", "API key", KeyPage: "https://elevenlabs.io/app/settings/api-keys"),
-        new(LinkKind.HeyGen, "heygen", Tab.Credits, "HeyGen", "Credits or balance left.", "API key", KeyPage: "https://app.heygen.com/settings"),
-        new(LinkKind.Runway, "runway", Tab.Credits, "Runway API", "Credits left, and which models used them.", "API key", PlanCredits, KeyPage: "https://dev.runwayml.com"),
+        new(LinkKind.Higgsfield, "higgsfield", Tab.Credits, "Higgsfield", "Credits left on your plan, and what used them", LimitLabel: PlanCredits, Words: "video image soul cinema"),
+        new(LinkKind.WisprFlow, "wispr-flow", Tab.Credits, "Wispr Flow", "Words dictated this week", Words: "whisper dictation voice typing"),
+        new(LinkKind.ElevenLabs, "elevenlabs", Tab.Credits, "ElevenLabs", "Credits used and left, and when they start over", "API key", KeyPage: "https://elevenlabs.io/app/settings/api-keys",
+            KeyStep: "Create an API key. If you restrict it, allow User: Read.", Words: "eleven labs voice speech audio"),
+        new(LinkKind.HeyGen, "heygen", Tab.Credits, "HeyGen", "Credits or balance left", "API key", KeyPage: "https://platform.heygen.com/api-keys", KeyStep: "Create an API key.", Words: "avatar video"),
+        new(LinkKind.Runway, "runway", Tab.Credits, "Runway API", "Credits left, and which models used them", "API key", PlanCredits, KeyPage: "https://dev.runwayml.com",
+            KeyStep: "Open your project, then API Keys, and create one. You need the Admin or Developer role.", Words: "runwayml gen video"),
 
-        new(LinkKind.HiggsfieldApi, "higgsfield-api", Tab.Api, "Higgsfield API", "Money spent each day, by model. The API has its own balance, apart from your plan's credits.", "Key ID|Key secret", Budget, KeyPage: "https://console.higgsfield.ai"),
-        new(LinkKind.OpenAi, "openai-api", Tab.Api, "OpenAI API", "Money spent each day. Codex is already covered without this.", "Admin key", Budget, KeyPage: "https://platform.openai.com/settings/organization/admin-keys"),
-        new(LinkKind.ClaudeApi, "claude-api", Tab.Api, "Claude API", "Money spent each day. Your Claude plan is already covered without this.", "Admin key", Budget, KeyPage: "https://platform.claude.com/settings/admin-keys"),
-        new(LinkKind.Fal, "fal", Tab.Api, "fal", "Money spent each day, and the balance left. Needs a key that may read billing.", "API key", Budget, KeyPage: "https://fal.ai/dashboard/keys"),
-        new(LinkKind.OpenRouter, "openrouter", Tab.Api, "OpenRouter", "Money spent this month, and what is left on your key.", "API key", KeyPage: "https://openrouter.ai/settings/keys"),
-        new(LinkKind.DeepSeek, "deepseek", Tab.Api, "DeepSeek", "Balance left.", "API key", KeyPage: "https://platform.deepseek.com/api_keys"),
-        new(LinkKind.Deepgram, "deepgram", Tab.Api, "Deepgram", "Balance left.", "API key", KeyPage: "https://console.deepgram.com"),
+        new(LinkKind.HiggsfieldApi, "higgsfield-api", Tab.Api, "Higgsfield API", "Money spent each day. Separate from your plan\u2019s credits", "Key ID|Key secret", Budget, KeyPage: "https://console.higgsfield.ai",
+            KeyStep: "Sign in and create an API key. It has two parts: an ID and a secret.", Words: "video image"),
+        new(LinkKind.OpenAi, "openai-api", Tab.Api, "OpenAI API", "Money spent each day with your API keys", "Admin key", Budget, KeyPage: "https://platform.openai.com/settings/organization/admin-keys",
+            KeyStep: "Create an admin key. An ordinary API key can\u2019t see costs. Only an owner of the organization can make one.", Words: "chatgpt gpt codex"),
+        new(LinkKind.ClaudeApi, "claude-api", Tab.Api, "Claude API", "Money spent each day with your API keys", "Admin key", Budget, KeyPage: "https://platform.claude.com/settings/admin-keys",
+            KeyStep: "Create an admin key. An ordinary API key can\u2019t see costs. You need the admin role in an organization. Accounts for one person can\u2019t make this key until they set one up.", Words: "anthropic console"),
+        new(LinkKind.Fal, "fal", Tab.Api, "fal", "Money spent each day, and the balance left", "API key", Budget, KeyPage: "https://fal.ai/dashboard/keys",
+            KeyStep: "Create a key and choose the BILLING preset. Other keys can\u2019t see costs.", Words: "fal.ai flux image video"),
+        new(LinkKind.OpenRouter, "openrouter", Tab.Api, "OpenRouter", "Money spent this month, and what is left on your key", "API key", KeyPage: "https://openrouter.ai/settings/keys", KeyStep: "Use the key whose spending you want to see, or create one.", Words: "open router"),
+        new(LinkKind.DeepSeek, "deepseek", Tab.Api, "DeepSeek", "Balance left", "API key", KeyPage: "https://platform.deepseek.com/api_keys", KeyStep: "Create an API key.", Words: "deep seek"),
+        new(LinkKind.Deepgram, "deepgram", Tab.Api, "Deepgram", "Balance left", "API key", KeyPage: "https://console.deepgram.com", KeyStep: "Open API Keys and create one with the Admin or Owner role. Member keys can\u2019t see the balance.", Words: "deep gram voice speech"),
 
-        new(LinkKind.Counter, "counter", Tab.Overview, "Message counter", "For apps that don't share usage, like Gemini, Perplexity or Grok. You tap + for each message.", LimitLabel: "Messages allowed", Name: "Gemini"),
-        new(LinkKind.Feed, "feed", Tab.Overview, "Usage file or address", "For anything else. Point to a JSON file, or a web address that returns JSON.", Name: "My service"),
+        new(LinkKind.Counter, "counter", Tab.Overview, "Message counter", "For Gemini, Grok, Perplexity and others: tap + for each message", LimitLabel: "Messages allowed", Name: "Gemini",
+            Words: "gemini google grok xai perplexity copilot microsoft cursor mistral meta llama poe manus kimi qwen notebooklm windsurf midjourney suno"),
+        new(LinkKind.Feed, "feed", Tab.Overview, "Your own figures", "For developers: from a JSON file or web address", Name: "My service", Words: "json custom script developer url"),
     };
 
     public bool NeedsKey => KeyLabel.Length > 0;
     public string DefaultName => Name ?? Title;
+    /// <summary>What the user has to have at hand.</summary>
+    public string Needs => NeedsKey ? KeyLabel == "Admin key" ? "Admin key" : "API key" : Kind switch { LinkKind.Higgsfield => "Sign in", LinkKind.WisprFlow => "One click", LinkKind.Counter => "By hand", _ => "" };
     public static KindInfo Of(LinkKind k) => All.First(i => i.Kind == k);
+
+    /// <summary>True when every word typed starts a word of the title, the description or the search words.</summary>
+    public bool Matches(string typed)
+    {
+        var mine = $"{Title} {About} {Words}".Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return typed.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(t => mine.Any(m => m.StartsWith(t, StringComparison.CurrentCultureIgnoreCase)))
+            || Title.Replace(" ", "").StartsWith(typed.Replace(" ", ""), StringComparison.CurrentCultureIgnoreCase);
+    }
 }
 
 /// <summary>A failure the user can read and act on.</summary>

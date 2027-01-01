@@ -9,12 +9,12 @@ using System.Windows.Controls;
 
 namespace AiUsage;
 
-/// <summary>The Credits and API costs tabs, and the short list of both on the Overview tab.</summary>
+/// <summary>The Credits and API costs tabs, and the short list of what is on the other tabs for the Overview.</summary>
 public sealed partial class MainWindow
 {
     private FrameworkElement Tabs()
     {
-        var tabs = Ui.Segments("tab", new[] { ("Overview", "Overview"), ("Credits", "Credits"), ("API costs", "Api") }, _settings.Tab.ToString(), t => Go(Enum.Parse<Tab>(t)));
+        var tabs = Ui.Segments("tab", new[] { ("Overview", "Overview"), ("Tokens", "Tokens"), ("Credits", "Credits"), ("API costs", "Api") }, _settings.Tab.ToString(), t => Go(Enum.Parse<Tab>(t)));
         tabs.Margin = new Thickness(0, 8, 0, 2);
         return tabs;
     }
@@ -27,8 +27,6 @@ public sealed partial class MainWindow
         Render();
     }
 
-    private static double Worst(ProviderView v) => v.Limits.Count > 0 ? v.Limits.Max(l => l.Percent) : 0;
-
     private static FrameworkElement Line(double top, double bottom)
     {
         var line = new Border { Height = 1, Margin = new Thickness(0, top, 0, bottom) };
@@ -37,16 +35,35 @@ public sealed partial class MainWindow
     }
 
     /// <summary>One line for each service on the other tabs. A click opens its tab.</summary>
-    private FrameworkElement Others(List<ProviderView> list)
+    private FrameworkElement Others(List<ProviderView> list, DateTimeOffset now)
     {
-        var panel = new StackPanel { Children = { Line(14, 6) } };
+        var panel = new StackPanel { Children = { Line(14, 10), Ui.Text(list.Count > 0 ? "Tokens, credits and costs" : "Tokens", 12, "Ink2") } };
+        ((FrameworkElement)panel.Children[1]).Margin = new Thickness(0, 0, 0, 4);
+        FrameworkElement Open()
+        {
+            var open = Ui.Icon("\uE76C", 9);
+            open.Margin = new Thickness(8, 1, 0, 0);
+            return open;
+        }
+        var today = _hub.Tokens(new DateTimeOffset(now.Date));
+        if (today.Count > 0 || _hub.Tokens(now.AddDays(-30)).Count > 0)
+        {
+            string tokens = Fmt.Tokens(today.Sum(r => (double)r.Fresh)), usd = $"{Fmt.Money(today.Sum(r => Prices.Cost(r) ?? 0))} at API prices";
+            var worth = Ui.Text(usd, 12, "Ink2");
+            worth.Margin = new Thickness(8, 0, 0, 0);
+            var line = Ui.Row(Ui.Text(tokens, 12, bold: true), worth, Open());
+            line.Margin = new Thickness(10, 0, 0, 0);
+            var row = Ui.ListRow(Ui.Split(Ui.Text("Tokens today", 12), line), $"Tokens today: {tokens}, {usd}. Open Tokens", () => Go(Tab.Tokens));
+            (row.Padding, row.Margin, row.Tag) = (new Thickness(8, 4, 8, 4), new Thickness(-8, 0, -8, 0), "row tokens");
+            panel.Children.Add(row);
+        }
         foreach (var v in list)
         {
-            double worst = Worst(v);
+            var standing = Pace.Of(v, now);
             var value = Ui.Row();
-            if (v.IsProblem || worst >= 80)
+            if (v.IsProblem || standing > Standing.Fine)
             {
-                var icon = Ui.Icon("\uE7BA", 12, !v.IsProblem && worst >= 95 ? "Crit" : "Warn");
+                var icon = Ui.Icon("\uE7BA", 12, !v.IsProblem && standing >= Standing.Almost ? "Crit" : "Warn");
                 icon.Margin = new Thickness(0, 0, 6, 0);
                 value.Children.Add(icon);
             }
@@ -57,14 +74,10 @@ public sealed partial class MainWindow
 
             var name = Ui.Split(Ui.Dot(v.Slot), Ui.Text(v.Name, 12));
             Flip(name, GridLength.Auto);
+            value.Children.Add(Open());
             value.Margin = new Thickness(10, 0, 0, 0);
-            var row = new Button
-            {
-                Content = Ui.Split(name, value), Style = (Style)FindResource("BaseButton"), Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(-8, 0, -8, 0),
-                HorizontalContentAlignment = HorizontalAlignment.Stretch, Tag = "row " + v.Id,
-            };
-            AutomationProperties.SetName(row, $"{v.Name}: {v.Big ?? "needs a look"} {v.BigUnit}".TrimEnd() + $". Open {(v.Tab == Tab.Api ? "API costs" : "Credits")}");
-            row.Click += (_, _) => Go(v.Tab);
+            var row = Ui.ListRow(Ui.Split(name, value), $"{v.Name}: {v.Big ?? "needs a look"} {v.BigUnit}".TrimEnd() + $". Open {(v.Tab == Tab.Api ? "API costs" : "Credits")}", () => Go(v.Tab));
+            (row.Padding, row.Margin, row.Tag) = (new Thickness(8, 4, 8, 4), new Thickness(-8, 0, -8, 0), "row " + v.Id);
             panel.Children.Add(row);
         }
         return panel;
@@ -79,7 +92,7 @@ public sealed partial class MainWindow
             : "Money spent each day with the Higgsfield, OpenAI, Claude and fal APIs, and what is left on OpenRouter, DeepSeek and Deepgram.", 13, "Ink2", wrap: true);
         text.Margin = new Thickness(0, 4, 0, 12);
         panel.Children.Add(text);
-        var link = Ui.Button("Link a service", true, OpenLinks);
+        var link = Ui.Button("Add a service", true, () => OpenLinks());
         var row = Ui.Row(link);
         if (tab == Tab.Credits && File.Exists(Paths.WisprFlow))
         {
@@ -116,13 +129,13 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(chart, $"{v.Name}, {name.ToLower(c)}: {total}");
         chart.Hovered += i => (title.Text, value.Text) = i < 0 ? (name, total) : (buckets[i].Title, Fmt.Count(sums[i]));
         var history = new StackPanel { Margin = new Thickness(0, 10, 0, 0), Children = { Ui.Split(title, value), chart } };
-        _parts.Add((history, 2));
+        _parts.Add((history, 3));
         card.Children.Add(history);
 
         var rows = v.Uses.GroupBy(u => Fmt.Model(u.Name)).Select(g => (Name: g.Key, Credits: g.Sum(u => u.Credits))).Where(r => r.Credits > 0).OrderByDescending(r => r.Credits).ToList();
         if (rows.Count > 5) rows = rows.Take(4).Append(($"{rows.Count - 4} others", rows.Skip(4).Sum(r => r.Credits))).ToList();
         var table = Table(new[] { "Used for", "Credits" }, rows.Select(r => new[] { r.Name, Fmt.Count(r.Credits) }));
-        _parts.Add((table, 3));
+        _parts.Add((table, 4));
         card.Children.Add(table);
     }
 
@@ -155,6 +168,6 @@ public sealed partial class MainWindow
         if (rows.Count > 6) cells.Add(new[] { $"{rows.Count - 5} others", "", Fmt.Money(rows.Skip(5).Sum(r => r.Usd)) });
         var choice = Ui.Segments("spend", new[] { ("Month", "0"), ("7 days", "7"), ("30 days", "30") }, days.ToString(CultureInfo.InvariantCulture),
             d => { _settings.SpendDays = int.Parse(d, CultureInfo.InvariantCulture); if (_menu is not null) _settings.Save(); Render(); });
-        return History(days == 0 ? today.ToString("MMMM", c) : $"Last {days} days", choice, total, "spent", Fmt.Money, sub, buckets, shown, Table(new[] { "Model", "Service", "Spent" }, cells));
+        return History(days == 0 ? today.ToString("MMMM", c) : $"Last {days} days", choice, total, "spent", "What the linked services say you have spent. They count their days in UTC, so around midnight an amount can sit under the day before or after.", Fmt.Money, sub, buckets, shown, 3, null, (Table(new[] { "Model", "Service", "Spent" }, cells), 4));
     }
 }

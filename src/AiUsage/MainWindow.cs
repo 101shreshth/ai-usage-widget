@@ -30,10 +30,16 @@ public sealed partial class MainWindow : Window
     /// <summary>Parts that come and go with the size: shown from this level up, or below it when negative.</summary>
     private readonly List<(FrameworkElement Part, int Level)> _parts = new(), _taskParts = new();
     private int _level;
+    private FrameworkElement? _rest;
+    private bool _isCut;
+    private int _chartFrom;
     private ColumnChart? _chart;
     private Button? _sizeButton;
     private DesktopPin? _pin;
     private LinkWindow? _links;
+    private SettingsWindow? _options;
+    private TextBlock? _when;
+    private int _columns = 2;
     private bool _isHandling, _wasMoved;
     private string? _notice;
 
@@ -41,16 +47,17 @@ public sealed partial class MainWindow : Window
     public event Action? Covered;
 
     /// <summary>The user is dragging the widget or filling in a link, so this is no time to restart it.</summary>
-    public bool IsInUse => _isHandling || _links is { IsLoaded: true };
+    public bool IsInUse => _isHandling || _links is { IsLoaded: true } || _options is { IsLoaded: true };
 
     public MainWindow(Hub hub, Settings settings, Action? menu, string? notice = null)
     {
         (_hub, _settings, _menu, _notice) = (hub, settings, menu, notice);
-        Ui.Frame(this, "AI Usage", Math.Clamp(settings.Width, Narrowest, Widest));
+        Ui.Frame(this, "AI Usage", Math.Clamp(settings.Width, Narrowest, Widest), false);
         ShowInTaskbar = false;
         ShowActivated = false;
+        Ui.Zoomed(_body);
         _scroll = new ScrollViewer { Content = _body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
-        var shell = Ui.Shell(_scroll);
+        var shell = Ui.Shell(_scroll, false);
         if (menu is not null) AddHandles(shell);
         Content = shell;
         Render();
@@ -75,11 +82,13 @@ public sealed partial class MainWindow : Window
         EventHandler screens = (_, _) => Dispatcher.BeginInvoke(() => { Fit(); Stay(); });
         _hub.Changed += OnHubChanged;
         _hub.TasksChanged += tasks;
+        _hub.Added += OnAdded;
         SystemEvents.DisplaySettingsChanged += screens;
         Closed += (_, _) =>
         {
             _hub.Changed -= OnHubChanged;
             _hub.TasksChanged -= tasks;
+            _hub.Added -= OnAdded;
             SystemEvents.DisplaySettingsChanged -= screens;
         };
         SizeChanged += (_, _) => Dispatcher.BeginInvoke(Stay, System.Windows.Threading.DispatcherPriority.Loaded); // the window itself changes size only after this event
@@ -98,6 +107,9 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnHubChanged() => Dispatcher.BeginInvoke(Render);
+
+    /// <summary>Shows a service that was just added, or people would have to look for it.</summary>
+    private void OnAdded(ProviderView v) => Dispatcher.BeginInvoke(() => Go(v.Tab));
 
     // ---- place and size ----
 
@@ -179,13 +191,16 @@ public sealed partial class MainWindow : Window
                     _settings.Compact = false;
                     _settings.Height = Math.Round(Math.Max(Shortest, high + (at.Y - grip.Y) / scale));
                 }
-                Fit();
+                if (Columns != _columns) Render();
+                else Fit();
             };
             t.DragCompleted += (_, _) =>
             {
                 Handle(false);
                 var now = _pin!.Place;
                 (_settings.X, _settings.Y) = (now.Left, now.Top);
+                // Pulled as far as there is anything to show: from now on it grows with what there is.
+                if (!isSide && !_isCut && _chart is null) _settings.Height = null;
                 _settings.Save();
                 Fit();
                 Stay();
@@ -200,8 +215,9 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Shows as much as the chosen height holds. 0: limits and the current step. 1: every step, and the pace.
-    /// 2: the token chart. 3: the model list.
+    /// Shows as much as the chosen height holds. 0: the answer, the limits and the current step, or the main figures of a tab.
+    /// 1: a line for everything on the other tabs, or the token chart. 2: every step. 3: other tasks, the pace, the other charts. 4: lists.
+    /// What is left out is never left out silently: a line at the end says so and brings it back.
     /// </summary>
     private void Fit()
     {
@@ -209,25 +225,39 @@ public sealed partial class MainWindow : Window
         double room = _settings.Compact ? 0 : Math.Min(screen, _settings.Height - Chrome ?? double.PositiveInfinity);
         var size = new Size(Width - Chrome, double.PositiveInfinity);
         if (_chart is not null) { _chart.Height = LowChart; Remeasure(_chart); }
-        for (_level = 3; ; _level--)
+        if (_rest is not null) _rest.Margin = default;
+        for (_level = 4; ; _level--)
         {
             foreach (var (part, level) in _parts.Concat(_taskParts))
             {
                 part.Visibility = (level < 0 ? _level < -level : _level >= level) ? Visibility.Visible : Visibility.Collapsed;
                 Remeasure(part);
             }
+            if (_rest is not null)
+            {
+                _isCut = !_settings.Compact && _settings.Height is not null && _parts.Concat(_taskParts).Any(p => p.Item2 > _level);
+                _rest.Visibility = _isCut ? Visibility.Visible : Visibility.Collapsed;
+                Remeasure(_rest);
+            }
             _body.Measure(size);
             if (_level == 0 || _body.DesiredSize.Height <= room + 0.5) break;
         }
         // The chart takes the room that is left over.
-        if (_chart is not null && _level >= 2)
-            _chart.Height = Math.Clamp(LowChart + room - _body.DesiredSize.Height - 4, LowChart, _settings.Height is null ? UsualChart : TallChart);
+        double spare = room - _body.DesiredSize.Height;
+        if (_chart is not null && _level >= _chartFrom)
+        {
+            _chart.Height = Math.Clamp(LowChart + spare / Ui.Zoom - 4, LowChart, _settings.Height is null ? UsualChart : TallChart);
+            spare -= (_chart.Height - LowChart) * Ui.Zoom;
+        }
         if (_chart is not null) Remeasure(_chart);
+        // With parts left out, the widget still is exactly as tall as it was made, so the edge follows the hand that pulls it.
+        if (_rest is not null && _isCut && spare > 1) { _rest.Margin = new Thickness(0, Math.Floor(spare - 1), 0, 0); Remeasure(_rest); }
         _scroll.MaxHeight = _settings.Compact ? screen : Math.Max(Shortest - Chrome, room);
+        if (_when is not null) _when.Visibility = Width / Ui.Zoom < 385 ? Visibility.Collapsed : Visibility.Visible;
         if (_sizeButton is null) return;
         _sizeButton.Content = IsSmall ? "\uE70D" : "\uE70E";
-        _sizeButton.ToolTip = IsSmall ? "Show details" : "Small size";
-        AutomationProperties.SetName(_sizeButton, IsSmall ? "Show details" : "Small size");
+        _sizeButton.ToolTip = IsSmall ? "Show more" : "Show less";
+        AutomationProperties.SetName(_sizeButton, IsSmall ? "Show more" : "Show less");
     }
 
     /// <summary>WPF tells only the direct parent that a part changed size, and the whole content is measured here.</summary>
@@ -250,12 +280,33 @@ public sealed partial class MainWindow : Window
         _settings.Save();
     }
 
-    public void ResetSize()
+    /// <summary>Said at the end when the chosen height has no room for everything.</summary>
+    private FrameworkElement Rest()
     {
-        (_settings.Width, _settings.Height, _settings.Compact) = (Settings.FirstWidth, null, false);
+        var all = Ui.Button("Show all", false, () => { _settings.Height = null; _settings.Save(); Fit(); });
+        (all.FontSize, all.Padding, all.Margin) = (12, new Thickness(10, 3, 10, 3), new Thickness(10, 0, 0, 0));
+        return new StackPanel { Children = { Line(14, 8), Ui.Split(Ui.Text("Some parts don\u2019t fit at this size", 12, "Ink2", wrap: true), all) } };
+    }
+
+    private void ResetSize()
+    {
+        (_settings.Width, _settings.Height, _settings.Compact) = (Math.Min(Widest, Math.Round(Settings.FirstWidth * Ui.Zoom)), null, false);
         Width = _settings.Width;
         _settings.Save();
+        Render();
+    }
+
+    /// <summary>Back to the first size, in the corner where it first appeared.</summary>
+    public void ResetPlace()
+    {
+        ResetSize();
+        var area = Forms.Screen.PrimaryScreen!.WorkingArea;
+        (_settings.X, _settings.Y) = (area.Right - (int)(Width * Scale), area.Top);
+        _pin!.MoveTo(_settings.X.Value, _settings.Y.Value);
+        _settings.Save();
         Fit();
+        Stay();
+        Present();
     }
 
     public void SetOnTop(bool on) { _settings.OnTop = on; _settings.Save(); _pin?.Set(on); }
@@ -270,12 +321,34 @@ public sealed partial class MainWindow : Window
         BeginAnimation(OpacityProperty, new DoubleAnimation(0.35, 1, TimeSpan.FromMilliseconds(450)) { FillBehavior = FillBehavior.Stop });
     }
 
-    public void OpenLinks()
+    /// <summary>The window for adding services, or for changing one that is there.</summary>
+    public void OpenLinks(LinkConfig? change = null)
     {
-        if (_links is { IsLoaded: true }) { _links.Activate(); return; }
-        _links = new LinkWindow(_hub, _settings.Tab) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
-        _links.Show();
-        _links.Activate();
+        if (_links is { IsLoaded: true })
+        {
+            if (change is not null) _links.Change(change);
+            _links.Activate();
+            return;
+        }
+        _links = new LinkWindow(_hub, null, change) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        Ui.Present(_links);
+    }
+
+    public void OpenSettings(bool isHelp = false)
+    {
+        if (_options is { IsLoaded: true }) { _options.Show(isHelp); _options.Activate(); return; }
+        _options = new SettingsWindow(_settings, isHelp) { WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        Ui.Present(_options);
+    }
+
+    /// <summary>Draws everything again at another text size.</summary>
+    public void Zoom(double was)
+    {
+        Ui.Zoomed(_body);
+        _settings.Width = Width = Math.Clamp(Math.Round(Width * Ui.Zoom / was), Narrowest, Widest);
+        if (_settings.Height is { } high) _settings.Height = Math.Round(high * Ui.Zoom / was);
+        _settings.Save();
+        Render();
     }
 
     public void Snapshot(string path) => Ui.SavePicture(this, path);
@@ -298,9 +371,11 @@ public sealed partial class MainWindow : Window
         else
         {
             foreach (var v in mine) _body.Children.Add(Card(v, now));
-            if (mine.Count == 0) _body.Children.Add(Empty(_settings.Tab));
-            if (_settings.Tab == Tab.Api && Spending(mine) is { } spending) { _parts.Add((spending, 2)); _body.Children.Add(spending); }
+            if (_settings.Tab == Tab.Tokens) _body.Children.Add(Tokens(now));
+            else if (mine.Count == 0) _body.Children.Add(Empty(_settings.Tab));
+            if (_settings.Tab == Tab.Api && Spending(mine) is { } spending) { _parts.Add((spending, 3)); _body.Children.Add(spending); }
         }
+        _body.Children.Add(_rest = Rest());
         Fit();
         // Drawing again makes new buttons, so whoever uses the keyboard is put back on the same one.
         if (focus is not null) Dispatcher.BeginInvoke(() => Find(_body, focus)?.Focus(), System.Windows.Threading.DispatcherPriority.Loaded);
@@ -316,25 +391,32 @@ public sealed partial class MainWindow : Window
 
     private void Overview(List<ProviderView> mine, DateTimeOffset now)
     {
-        _body.Children.Add(_tasks);
-        foreach (var v in mine) _body.Children.Add(Card(v, now));
+        var answer = Answer(now, out var about);
+        if (answer is not null) _body.Children.Add(answer);
+        foreach (var v in _hub.Views.Where(v => v.IsRefused && v.Link is not null && v.Tab != Tab.Overview).Take(2)) _body.Children.Add(Broken(v));
+        foreach (var v in mine) _body.Children.Add(Card(v, now, v == about));
+        if (_menu is not null && !_settings.KnowsBars && mine.Any(v => v.Limits.Any(l => l.Elapsed(now) is not null))) AddPart(BarTip(), 3);
         if (mine.Count == 0)
         {
-            var empty = Ui.Text(_hub.Ready ? "Claude Code and Codex weren't found on this PC. Link another service with the + button." : "Reading your usage\u2026", 13, "Ink2", wrap: true);
-            empty.Margin = new Thickness(0, 14, 0, 4);
+            var empty = new StackPanel { Margin = new Thickness(0, 14, 0, 4) };
+            empty.Children.Add(Ui.Text(_hub.Ready ? "Nothing to show yet" : "Reading your usage\u2026", 14, bold: true));
+            if (_hub.Ready)
+            {
+                empty.Children.Add(Ui.Spaced(Ui.Text("Claude Code and Codex appear here on their own once you have used them on this PC. Other services you add yourself.", 13, "Ink2", wrap: true), 4));
+                var add = Ui.Spaced(Ui.Button("Add a service", true, () => OpenLinks()), 12);
+                add.HorizontalAlignment = HorizontalAlignment.Left;
+                empty.Children.Add(add);
+            }
             _body.Children.Add(empty);
         }
+        _body.Children.Add(_tasks);
         var others = _hub.Views.Where(v => v.Tab != Tab.Overview && (v.Big is not null || v.IsProblem)).ToList();
-        if (others.Count > 0)
-        {
-            var list = Others(others);
-            _parts.Add((list, 1));
-            _body.Children.Add(list);
-        }
-        var tokens = Tokens(now);
-        _parts.Add((tokens, 2));
-        _body.Children.Add(tokens);
+        if (others.Count > 0 || _hub.Tokens(now.AddDays(-30)).Count > 0) AddPart(Others(others, now), 1);
+        if (_menu is not null && _hub.Ready && mine.Count > 0 && _hub.LinkList.Count == 0 && !_settings.HideMore) AddPart(More(), 2);
     }
+
+    /// <summary>A part that is left out when the widget is too small for it.</summary>
+    private void AddPart(FrameworkElement part, int level) { _parts.Add((part, level)); _body.Children.Add(part); }
 
     /// <summary>Shown after the app updated itself, until it is closed.</summary>
     private FrameworkElement Notice(string text)
@@ -357,27 +439,28 @@ public sealed partial class MainWindow : Window
         var list = _hub.Tasks;
         if (list.Count == 0)
         {
-            var none = Ui.Text("No task running right now", 12, "Ink2");
-            none.Margin = new Thickness(0, 8, 0, 0);
-            _taskParts.Add((none, 1));
+            if (_hub.Views.Count == 0) return;
+            var none = new StackPanel { Children = { Line(14, 10), Ui.Text("Claude and Codex aren\u2019t working on anything right now", 12, "Ink2") } };
+            _taskParts.Add((none, 3));
             _tasks.Children.Add(none);
+            return;
         }
+        var head = new StackPanel { Children = { Line(14, 10), Ui.Text("Working on", 12, "Ink2") } };
+        if (!list.Any(t => t.IsWorking)) { ((TextBlock)head.Children[1]).Text = "Last worked on"; _taskParts.Add((head, 3)); }
+        _tasks.Children.Add(head);
         for (int i = 0; i < Math.Min(3, list.Count); i++)
         {
             var card = TaskCard(list[i], now, i == 0);
-            if (i > 0 || !list[i].IsWorking) _taskParts.Add((card, 1)); // the smallest size has room for one
+            if (i > 0 || !list[i].IsWorking) _taskParts.Add((card, 3)); // the smallest size has room for one
             _tasks.Children.Add(card);
         }
         if (list.Count > 3)
         {
             var more = Ui.Text($"{list.Count - 3} more", 11, "Ink2");
             more.Margin = new Thickness(16, 6, 0, 0);
-            _taskParts.Add((more, 1));
+            _taskParts.Add((more, 3));
             _tasks.Children.Add(more);
         }
-        var line = Line(12, 0);
-        if (!list.Any(t => t.IsWorking)) _taskParts.Add((line, 1));
-        _tasks.Children.Add(line);
     }
 
     private FrameworkElement TaskCard(TaskView t, DateTimeOffset now, bool isFirst)
@@ -400,7 +483,7 @@ public sealed partial class MainWindow : Window
         Flip(name, GridLength.Auto);
 
         var card = new StackPanel { Margin = new Thickness(0, 10, 0, 0), Background = Brushes.Transparent };
-        card.Children.Add(Ui.Split(name, state));
+        card.Children.Add(Ui.Split(name, Ui.Row(state))); // in a row, or the last letter can be cut off
 
         if (t.IsWorking && hasSteps)
         {
@@ -421,9 +504,9 @@ public sealed partial class MainWindow : Window
             card.Children.Add(current);
             if (isFirst && hasSteps)
             {
-                _taskParts.Add((current, -1));
+                _taskParts.Add((current, -2));
                 var steps = Steps(t, took);
-                _taskParts.Add((steps, 1));
+                _taskParts.Add((steps, 2));
                 card.Children.Add(steps);
             }
         }
@@ -477,23 +560,24 @@ public sealed partial class MainWindow : Window
 
     private Grid Header(DateTimeOffset now)
     {
-        var title = Ui.Text("AI usage", 15, bold: true);
-        var when = Ui.Text(_hub.Ready ? "Updated " + Fmt.When(_hub.UpdatedAt, now) : "Reading your logs…", 11, "Ink2");
-        when.Margin = new Thickness(8, 3, 0, 0);
-        _sizeButton = Ui.IconButton("\uE70E", "Small size", ToggleSize);
-        var buttons = Ui.Row(
-            Ui.IconButton("\uE710", "Link a service", OpenLinks),
-            Ui.IconButton("\uE72C", "Refresh now", () => _ = _hub.Refresh(true)),
-            _sizeButton,
-            Ui.IconButton("\uE712", "More options", () => _menu?.Invoke()));
+        _when = Ui.Text(_hub.Ready ? "Updated " + Fmt.When(_hub.UpdatedAt, now) : "Reading your logs\u2026", 11, "Ink2");
+        _when.Margin = new Thickness(8, 3, 0, 0);
+        _sizeButton = Ui.IconButton("\uE70E", "Show less", ToggleSize);
+        var plus = Ui.Icon("\uE710", 11, "Ink");
+        plus.Margin = new Thickness(0, 1, 6, 0);
+        var add = Ui.Button("Add", false, () => OpenLinks());
+        (add.Content, add.Padding, add.Margin, add.Tag) = (Ui.Row(plus, Ui.Text("Add", 12)), new Thickness(9, 4, 10, 4), new Thickness(0, 0, 4, 0), "Add a service");
+        add.ToolTip = "Add a service";
+        AutomationProperties.SetName(add, "Add a service");
+        var buttons = Ui.Row(add, Ui.IconButton("\uE72C", "Refresh now", () => _ = _hub.Refresh(true)), _sizeButton, Ui.IconButton("\uE713", "Settings and help", () => OpenSettings()));
         buttons.Margin = new Thickness(0, 0, -8, 0);
-        return Ui.Split(Ui.Row(title, when), buttons);
+        return Ui.Split(Ui.Row(Ui.Text("AI usage", 15, bold: true), _when), buttons);
     }
 
-    private FrameworkElement Card(ProviderView v, DateTimeOffset now)
+    /// <param name="isTold">The answer at the top already says how this one stands.</param>
+    private FrameworkElement Card(ProviderView v, DateTimeOffset now, bool isTold = false)
     {
-        var name = Ui.Text(v.Name, 13, bold: true);
-        var left = Ui.Row(Ui.Dot(v.Slot), name);
+        var left = new DockPanel { Children = { Ui.Dot(v.Slot), Ui.Text(v.Name, 13, bold: true) } }; // shortens the words when there is no room
         if (v.Plan.Length > 0)
         {
             var plan = Ui.Text(v.Plan, 11, "Ink2");
@@ -501,19 +585,21 @@ public sealed partial class MainWindow : Window
             left.Children.Add(plan);
         }
 
-        double worst = Worst(v);
-        FrameworkElement right;
-        if (v.Link is { Kind: LinkKind.Counter } counter)
-            right = Ui.Row(Ui.IconButton("\uE738", "Take one message off", () => _ = _hub.Tap(counter, -1)), Ui.IconButton("\uE710", "Count one message", () => _ = _hub.Tap(counter, 1))) is var pair ? Shift(pair) : null!;
-        else if (v.IsProblem) right = Ui.Icon("\uE7BA", 12, "Warn");
-        else if (worst >= 80)
+        var right = Ui.Row();
+        if (v.IsProblem) right.Children.Add(Ui.Icon("\uE7BA", 12, "Warn"));
+        else if (Mark(Pace.Of(v, now)) is { } mark) right.Children.Add(mark);
+        if (v.Link is { } link)
         {
-            string label = worst >= 99.5 ? "Limit reached" : worst >= 95 ? "Almost out" : "Running low";
-            var icon = Ui.Icon("\uE7BA", 12, worst >= 95 ? "Crit" : "Warn");
-            icon.Margin = new Thickness(0, 0, 5, 0);
-            right = Ui.Row(icon, Ui.Text(label, 12));
+            if (link.Kind == LinkKind.Counter)
+            {
+                right.Children.Add(Ui.IconButton("\uE738", "Take one message off", () => _ = _hub.Tap(link, -1)));
+                right.Children.Add(Ui.IconButton("\uE710", "Count one message", () => _ = _hub.Tap(link, 1)));
+            }
+            var change = Ui.IconButton("\uE70F", "Change or remove " + v.Name, () => OpenLinks(link));
+            change.FontSize = 12;
+            right.Children.Add(change);
+            right.Margin = new Thickness(0, 0, -8, 0); // lines the last icon up with the right edge of the bars
         }
-        else right = new Grid();
 
         var card = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
         card.Children.Add(Ui.Split(left, right));
@@ -528,15 +614,17 @@ public sealed partial class MainWindow : Window
 
         if (v.Limits.Count > 0)
         {
+            int wide = _columns = Columns;
             var grid = new Grid { Margin = new Thickness(0, 7, 0, 0) };
-            for (int i = 0; i < Math.Min(2, v.Limits.Count); i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i = 0; i < Math.Min(wide, v.Limits.Count); i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
             for (int i = 0; i < v.Limits.Count; i++)
             {
-                if (i % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                int column = i % wide;
+                if (column == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 var m = Meter(v, v.Limits[i], now);
-                m.Margin = new Thickness(i % 2 == 1 ? 9 : 0, i > 1 ? 9 : 0, i % 2 == 0 && v.Limits.Count > 1 ? 9 : 0, 0);
-                Grid.SetColumn(m, i % 2);
-                Grid.SetRow(m, i / 2);
+                m.Margin = new Thickness(column > 0 ? 9 : 0, i >= wide ? 9 : 0, wide > 1 && column == 0 && v.Limits.Count > 1 ? 9 : 0, 0);
+                Grid.SetColumn(m, column);
+                Grid.SetRow(m, i / wide);
                 grid.Children.Add(m);
             }
             card.Children.Add(grid);
@@ -545,40 +633,23 @@ public sealed partial class MainWindow : Window
         void Say(string? s, bool isProblem = false, int level = 0)
         {
             if (string.IsNullOrEmpty(s)) return;
-            var t = Ui.Text(s, 12, isProblem ? "Ink" : "Ink2", wrap: true);
-            t.Margin = new Thickness(0, 6, 0, 0);
+            var t = Ui.Spaced(Ui.Text(s, 12, isProblem ? "Ink" : "Ink2", wrap: true), 6);
             if (level > 0) _parts.Add((t, level));
             card.Children.Add(t);
         }
         Say(v.Headline);
-        Say(Pace.Sentence(v, now), level: 1);
-        Say(v.Note, v.IsProblem);
+        if (!v.IsProblem && !isTold) Say(Pace.Sentence(v, now), level: 3);
         if (v.Note == Hub.NeedsPlugin) card.Children.Add(PluginHelp());
+        else Say(v.Note, v.IsProblem);
+        if (v.IsProblem && v.Link is not null) card.Children.Add(Fix(v));
         if (v.Uses.Count > 0) Uses(card, v, now);
         return card;
     }
 
-    private static FrameworkElement PluginHelp()
-    {
-        var command = Ui.Text(Hub.PluginCommand, 12, wrap: true);
-        command.FontFamily = new FontFamily("Consolas");
-        var box = new Border { Child = command, CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 7, 10, 7), Margin = new Thickness(0, 6, 0, 8) };
-        box.SetResourceReference(Border.BackgroundProperty, "Track");
-        Button copy = null!;
-        copy = Ui.Button("Copy", false, () =>
-        {
-            try { Clipboard.SetText(Hub.PluginCommand); copy.Content = "Copied"; }
-            catch (System.Runtime.InteropServices.ExternalException) { copy.Content = "Try again"; } // another app holds the clipboard
-        });
-        var steps = Ui.Button("All steps", false, () => Ui.Open(Setup.Page + "#turn-on-claudes-limits"));
-        steps.Margin = new Thickness(8, 0, 0, 0);
-        return new StackPanel { Children = { box, Ui.Row(copy, steps) } };
-    }
+    /// <summary>Two limits stand side by side when there is room for their words.</summary>
+    private int Columns => (Width - Chrome - 32 * Ui.Zoom) / Ui.Zoom < 262 ? 1 : 2;
 
-    /// <summary>Lines the last icon up with the right edge of the bars.</summary>
-    private static FrameworkElement Shift(FrameworkElement e) { e.Margin = new Thickness(0, 0, -8, 0); return e; }
-
-    private static FrameworkElement Meter(ProviderView v, LimitWindow l, DateTimeOffset now)
+    internal static FrameworkElement Meter(ProviderView v, LimitWindow l, DateTimeOffset now)
     {
         double pct = Math.Clamp(l.Percent, 0, 100);
         var track = new Grid { Height = 8, Margin = new Thickness(0, 4, 0, 4) };
@@ -590,11 +661,11 @@ public sealed partial class MainWindow : Window
         fillRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(pct, GridUnitType.Star) });
         fillRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100 - pct, GridUnitType.Star) });
         var fill = new Border { CornerRadius = new CornerRadius(4), MinWidth = pct > 0 ? 4 : 0 };
-        fill.SetResourceReference(Border.BackgroundProperty, pct >= 95 ? "Crit" : pct >= 80 ? "Warn" : "S" + v.Slot);
+        fill.SetResourceReference(Border.BackgroundProperty, Pace.Of(l, now) switch { >= Standing.Almost => "Crit", Standing.Fine => "S" + v.Slot, _ => "Warn" });
         fillRow.Children.Add(fill);
         track.Children.Add(fillRow);
 
-        // The notch marks how much of the time has passed: fill beyond it means using faster than the limit refills.
+        // The line marks how much of the time has passed: fill beyond it means using faster than the limit refills.
         if (l.Elapsed(now) is { } gone && gone is > 0.01 and < 0.99)
         {
             var row = new Grid();
@@ -606,15 +677,17 @@ public sealed partial class MainWindow : Window
             track.Children.Add(row);
         }
 
-        string resets = l.ResetsAt is { } at ? (l.Detail is null ? "" : l.Detail + ". ") + $"Resets in {Fmt.Span(at - now)}" : l.Detail ?? "";
+        string resets = l.ResetsAt is { } at ? (l.Detail is null ? "" : l.Detail + ". ") + (at - now < TimeSpan.FromDays(1) ? $"Resets in {Fmt.Span(at - now)}" : $"Resets {Fmt.When(at, now)}") : l.Detail ?? "";
         var p = new StackPanel { Background = System.Windows.Media.Brushes.Transparent };
-        p.Children.Add(Ui.Split(Ui.Text(l.Label, 12, "Ink2"), Ui.Text($"{l.Percent:0}%", 13, bold: true)));
+        var used = Ui.Text("used", 12, "Ink2");
+        used.Margin = new Thickness(4, 0, 0, 0);
+        p.Children.Add(Ui.Split(Ui.Text(Pace.Title(l), 12, "Ink2"), Ui.Row(Ui.Text($"{l.Percent:0}%", 13, bold: true), used)));
         p.Children.Add(track);
         p.Children.Add(Ui.Text(resets, 11, "Ink2", wrap: l.ResetsAt is null));
 
-        var tip = new List<string> { $"{l.Label}: {l.Percent:0.#}% used" + (l.ResetsAt is not null && l.Detail is not null ? $" ({l.Detail})" : "") };
-        if (l.ResetsAt is { } r) tip.Add($"Resets {Fmt.When(r, now)}");
-        if (l.Elapsed(now) is { } e) tip.Add($"The notch shows that {e:P0} of the time has passed.");
+        var tip = new List<string> { $"{Pace.Title(l)}: {l.Percent:0.#}% used, {Math.Max(0, 100 - l.Percent):0.#}% left" + (l.ResetsAt is not null && l.Detail is not null ? $" ({l.Detail})" : "") };
+        if (l.ResetsAt is { } r) tip.Add($"Resets {Fmt.At(r, now)}, in {Fmt.Span(r - now)}");
+        if (l.Elapsed(now) is { } e) tip.Add($"The line shows that {100 * e:0}% of the time has passed");
         if (v.ReadAt is { } read) tip.Add($"Reported {Fmt.When(read, now)}");
         p.ToolTip = new TextBlock { Text = string.Join("\n", tip) };
         AutomationProperties.SetName(p, $"{v.Name}, {string.Join(". ", tip)}");
@@ -646,35 +719,50 @@ public sealed partial class MainWindow : Window
                 : new Bucket(at.ToString(days == 7 ? "ddd" : "d MMM", c), at.ToString("dddd d MMM", c), v);
         }).ToList();
 
-        double fresh = recs.Sum(r => (double)r.Fresh), cached = recs.Sum(r => (double)r.CacheRead);
+        double fresh = recs.Sum(r => (double)r.Fresh);
         var costs = recs.Select(r => Prices.Cost(r)).ToList();
-        var sub = Ui.Text($"{Fmt.Tokens(cached)} more reused from cache. About {Fmt.Money(costs.Sum(x => x ?? 0))} at API prices.", 12, "Ink2", wrap: true);
-        sub.ToolTip = new TextBlock
+        var usd = new double[count];
+        foreach (var (r, cost) in recs.Zip(costs))
         {
-            Text = "New tokens are what you sent plus what the AI wrote. Cached tokens are earlier parts of a chat being read again, which costs far less.\n"
-                 + "The dollar figure is what this would cost at API list prices. It is not a bill: your plan covers it."
-                 + (costs.Any(x => x is null) ? "\nSome models have no price on file and are left out." : ""),
-        };
+            var at = DateTimeOffset.FromUnixTimeSeconds(r.Unix).LocalDateTime;
+            int i = days == 1 ? at.Hour : (at.Date - first).Days;
+            if (i >= 0 && i < count) usd[i] += cost ?? 0;
+        }
+        var money = Ui.Text(Fmt.Money(costs.Sum(x => x ?? 0)), 20, bold: true);
+        var at2 = Ui.Text("at API prices", 12, "Ink2");
+        at2.Margin = new Thickness(7, 5, 0, 0);
+        var sub = new StackPanel { Children = { Ui.Spaced(Ui.Row(money, at2), 2), Ui.Text("What the same use would cost if you paid for each token. This is not a bill.", 12, "Ink2", wrap: true) } };
+        string about = "Tokens are the pieces of text an AI reads and writes. 1,000 tokens are about 750 words.\n"
+            + "Earlier parts of a chat that were read again are not in this total. They cost far less and have their own line below.\n"
+            + "The dollar figure uses the list prices for paying per use (the API), including what was read again. A plan like Claude Max or ChatGPT Plus already covers it."
+            + (costs.Any(x => x is null) ? "\nSome models have no price on file and are left out." : "");
         var choice = Ui.Segments("days", new[] { ("Today", "1"), ("7 days", "7"), ("30 days", "30") }, days.ToString(CultureInfo.InvariantCulture),
             d => { _settings.Days = int.Parse(d, CultureInfo.InvariantCulture); if (_menu is not null) _settings.Save(); Render(); });
-        return History(days == 1 ? "Today" : $"Last {days} days", choice, fresh, "new tokens", Fmt.Tokens, sub, buckets, shown, Models(recs));
+        return History(days == 1 ? "Today" : $"Last {days} days", choice, fresh, "tokens", about, Fmt.Tokens, sub, buckets, shown, 1,
+            i => money.Text = Fmt.Money(i < 0 ? usd.Sum() : usd[i]), (Models(recs), 3), (Kinds(recs), 4));
     }
 
     /// <summary>A total, a chart of how it came about, and a table. Pointing at a column shows its figures instead.</summary>
-    private FrameworkElement History(string name, UIElement choice, double total, string unitName, Func<double, string> format, FrameworkElement sub, List<Bucket> buckets, List<ProviderView> shown, FrameworkElement table)
+    private FrameworkElement History(string name, UIElement choice, double total, string unitName, string about, Func<double, string> format, FrameworkElement sub, List<Bucket> buckets, List<ProviderView> shown, int from, Action<int>? hovered, params (FrameworkElement Table, int Level)[] tables)
     {
         var title = Ui.Text(name, 12, "Ink2");
         var big = Ui.Text(format(total), 26, bold: true);
         var unit = Ui.Text(unitName, 12, "Ink2");
-        unit.Margin = new Thickness(7, 9, 0, 0);
-        var panel = new StackPanel { Margin = new Thickness(0, 16, 0, 0), Children = { Line(0, 12), Ui.Split(title, choice), Ui.Row(big, unit), sub } };
+        unit.Margin = new Thickness(7, 9, 2, 0);
+        var info = Ui.Info(about);
+        info.Margin = new Thickness(0, 9, 0, 0);
+        var panel = new StackPanel { Margin = new Thickness(0, 16, 0, 0), Children = { Ui.Split(title, choice), Ui.Row(big, unit, info), sub } };
+        if (_settings.Tab != Tab.Tokens) panel.Children.Insert(0, Line(0, 12));
         double Sum(int s) => buckets.Sum(b => b.Values[s]);
         if (buckets.Sum(b => b.Values.Sum()) <= 0) return panel;
 
         var chart = _chart = new ColumnChart { Margin = new Thickness(0, 10, 0, 0), Format = format };
         chart.Set(buckets, shown.Select(v => "S" + v.Slot).ToList());
         AutomationProperties.SetName(chart, $"{unitName}, {name}: " + string.Join(", ", shown.Select((v, s) => $"{v.Name} {format(Sum(s))}")));
-        panel.Children.Add(chart);
+        var graph = new StackPanel { Children = { chart } };
+        _chartFrom = from;
+        _parts.Add((graph, from));
+        panel.Children.Add(graph);
 
         var values = new List<TextBlock>();
         var legend = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
@@ -685,17 +773,35 @@ public sealed partial class MainWindow : Window
             values.Add(value);
             legend.Children.Add(Ui.Row(Ui.Dot(shown[s].Slot), Ui.Text(shown[s].Name, 12, "Ink2"), value));
         }
-        panel.Children.Add(legend);
+        graph.Children.Add(legend);
         chart.Hovered += i =>
         {
             title.Text = i < 0 ? name : buckets[i].Title;
             big.Text = format(i < 0 ? total : buckets[i].Values.Sum());
             for (int s = 0; s < values.Count; s++) values[s].Text = format(i < 0 ? Sum(s) : buckets[i].Values[s]);
+            hovered?.Invoke(i);
         };
 
-        _parts.Add((table, 3));
-        panel.Children.Add(table);
+        foreach (var (table, level) in tables)
+        {
+            _parts.Add((table, level));
+            panel.Children.Add(table);
+        }
         return panel;
+    }
+
+    /// <summary>What the tokens were, and where the money would go.</summary>
+    private static Grid Kinds(List<UsageRec> recs)
+    {
+        var usd = recs.Select(r => Prices.Parts(r)).Where(p => p is not null).Select(p => p!.Value).ToList();
+        string[] Row(string name, double tokens, double cost) => new[] { name, Fmt.Tokens(tokens), Fmt.Money(cost) };
+        return Table(new[] { "What they were", "Tokens", "At API prices" }, new[]
+        {
+            Row("New text it read", recs.Sum(r => (double)r.Input), usd.Sum(p => p.Read)),
+            Row("Text it wrote", recs.Sum(r => (double)r.Output), usd.Sum(p => p.Wrote)),
+            Row("Saved to read again", recs.Sum(r => (double)(r.Write5m + r.Write1h)), usd.Sum(p => p.Saved)),
+            Row("Read again", recs.Sum(r => (double)r.CacheRead), usd.Sum(p => p.Again)),
+        });
     }
 
     private static Grid Models(List<UsageRec> recs)
@@ -708,7 +814,7 @@ public sealed partial class MainWindow : Window
             rows = rows.Take(4).Append(($"{rest.Count} other models", rest.Sum(r => r.Tokens), rest.Any(r => r.Usd is null) ? null : rest.Sum(r => r.Usd))).ToList();
         }
 
-        return Table(new[] { "Model", "New tokens", "API price" }, rows.Select(r => new[] { r.Name, Fmt.Tokens(r.Tokens), r.Usd is { } usd ? Fmt.Money(usd) : "no price" }));
+        return Table(new[] { "Model", "Tokens", "At API prices" }, rows.Select(r => new[] { r.Name, Fmt.Tokens(r.Tokens), r.Usd is { } usd ? Fmt.Money(usd) : "no price" }));
     }
 
     /// <summary>The first column takes the room that is left. The others line up on the right.</summary>

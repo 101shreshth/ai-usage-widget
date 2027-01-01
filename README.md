@@ -8,9 +8,9 @@ A small Windows desktop widget for everything you use AI for: how much is left o
 </p>
 
 <p align="center">
-  <img src="docs/images/widget-dark.png" alt="The Overview tab: a task on step 3 of 5, limits for Claude, Codex and Gemini, a line for each linked service, and a chart of tokens" width="270">
+  <img src="docs/images/widget-dark.png" alt="The Overview tab: a sentence on what runs low first, limits for Claude, Codex and Gemini, a task on step 3 of 5, and a line for tokens and each added service" width="270">
+  <img src="docs/images/tokens.png" alt="The Tokens tab: tokens in the last 7 days, what they would cost at API prices, a chart by day, and lists by model and by kind" width="270">
   <img src="docs/images/credits.png" alt="The Credits tab: credits left on Higgsfield and ElevenLabs, with a chart of the last 30 days, and words dictated with Wispr Flow" width="270">
-  <img src="docs/images/api-costs.png" alt="The API costs tab: spending this month for two APIs, a chart of spending by day, and a list of models" width="270">
 </p>
 
 <p align="center"><sub>Pictures use made-up numbers.</sub></p>
@@ -19,10 +19,15 @@ A small Windows desktop widget for everything you use AI for: how much is left o
 
 **Overview**
 
+- **The answer first.** One sentence at the top says whether you're on track, or what runs out first and when you can go on.
+- **Limits.** How much of each 5-hour and weekly limit is used, and when it resets. The line on each bar shows how much of the time has passed. Color past the line means you're using it up early.
 - **The task in progress.** What Claude Code or Codex is working on, which step it has reached, what is still to come, and when it needs an answer from you.
-- **Limits.** How much of each 5-hour and weekly limit is used, and when it resets.
-- **Pace.** Whether you will run out before the reset. The notch on each bar marks how much of the time has passed, so a bar that is past its notch is being used up too fast.
-- **Tokens.** Totals for today, 7 days or 30 days, by LLM and by model, with what the same use would cost at API list prices. That figure is for comparison, not a bill.
+- **A line for everything else**: tokens today, credits and costs. A click opens the tab.
+
+**Tokens**
+
+- What Claude Code and Codex used today, in 7 days or in 30 days, as a chart and by model. Point at a column to see that hour or day.
+- What the same use would cost at API prices, and which part of it was reading, writing or reading again. It is a comparison, not a bill.
 
 **Credits**
 
@@ -34,11 +39,14 @@ A small Windows desktop widget for everything you use AI for: how much is left o
 - Money spent with your API keys this month, each day and by model, for Higgsfield, OpenAI, Claude and fal. Set a budget to see how close you are.
 - Spending on OpenRouter, and what is left on DeepSeek and Deepgram.
 
+**Before you run out**, a Windows message tells you, and another one when you can go on. Each is shown once.
+
 Drag an edge to see more or less. It sits on the desktop behind your other windows, stays visible when you press Win+D, and follows the Windows light or dark setting.
 
 <p align="center">
-  <img src="docs/images/widget-light.png" alt="The Overview tab in light mode" width="300">
-  <img src="docs/images/widget-small.png" alt="The small size, with only the current step and the limits" width="300">
+  <img src="docs/images/widget-light.png" alt="The Overview tab in light mode" width="270">
+  <img src="docs/images/api-costs.png" alt="The API costs tab: spending this month for two APIs, a chart of spending by day, and a list of models" width="270">
+  <img src="docs/images/widget-small.png" alt="The small size, with only the answer, the limits and the current step" width="270">
 </p>
 
 ## Install
@@ -66,11 +74,13 @@ If you use an assistant that can run commands on your PC, such as Claude Code or
 Set up the AI Usage widget on this PC. Follow https://github.com/101shreshth/ai-usage-widget/blob/main/docs/setup-with-an-llm.md
 ```
 
-It installs the widget, turns on Claude's limits and links the services you name. When a service needs a key, a window opens for you to paste it in, so it never goes through the chat.
+It installs the widget, turns on Claude's limits and adds the services you name. When a service needs a key, a window opens for you to paste it in, so it never goes through the chat.
 
 ### Turn on Claude's limits
 
-Codex limits appear on their own. Claude's 5-hour and weekly percentages need a small Claude Code plugin that is included in this repository.
+Codex limits appear on their own. For Claude's 5-hour and weekly percentages, press **Turn on limits** on the widget. It adds a small Claude Code plugin that is included in this repository. Then start a new chat in Claude Code and send a message. The percentages appear after the first reply.
+
+If the button can't do it, the widget says what is missing. You can also add the plugin yourself.
 
 Claude Code uses [Git](https://git-scm.com/download/win) to fetch plugins. If you don't have it, run `winget install Git.Git` in a terminal first, then restart Claude.
 
@@ -88,11 +98,9 @@ Claude Code uses [Git](https://git-scm.com/download/win) to fetch plugins. If yo
 claude plugin install usage-bridge --marketplace 101shreshth/ai-usage-widget
 ```
 
-Send any message in Claude Code and the percentages appear within 30 seconds. Chats that were already open may need to be reopened.
+## Add a service
 
-## Link a service
-
-Press **+** on the widget.
+Press **+ Add** on the widget, then pick a service or search for it. The window shows each step, opens the right page for the key, and checks the key before it is saved.
 
 | Service | What you get | What you need |
 | --- | --- | --- |
@@ -106,25 +114,26 @@ Press **+** on the widget.
 | Higgsfield API | Spending by day and model | Key ID and secret |
 | OpenAI API | Spending by day and model | Admin key |
 | Claude API | Spending by day and model | Admin key |
-| fal | Spending by day and model, and balance left | A key that may read billing |
+| fal | Spending by day and model, and balance left | A key with the **BILLING** preset |
 | OpenRouter | Spending this month, and what is left on the key | API key |
-| DeepSeek, Deepgram | Balance left | API key |
+| DeepSeek | Balance left | API key |
+| Deepgram | Balance left | A key with the Admin or Owner role |
 | **Anything else** | | |
-| Message counter | Messages used out of a limit you set. You tap **+** for each one. For apps that share no usage, such as Gemini, Perplexity or Grok | Nothing |
-| Usage file or address | Limits, credits, spending or tokens from any script or tool | A JSON file or address in [this format](docs/usage-feed.md) |
+| Any other app | Messages used out of a limit you set. You press **+** for each one. For apps that share no usage, such as Gemini, Perplexity or Grok | Nothing |
+| Your own figures | Limits, credits, spending or tokens from any script or tool | A JSON file or address in [this format](docs/usage-feed.md) |
 
-<img src="docs/images/link.png" alt="The Link a service window, with a choice of API services" width="400">
+<img src="docs/images/link.png" alt="The Add a service window, with a search field and a list of services" width="400">
 
-You can link the same service more than once, for example for two Higgsfield accounts.
+To rename a service, replace its key or remove it, press the pencil on its card. You can add the same service more than once, for example for two Higgsfield accounts.
 
-Your Higgsfield plan and the Higgsfield API have separate balances, so they are separate links. In the same way, you do not need the OpenAI or Claude API links to see Codex or your Claude plan.
+Your Higgsfield plan and the Higgsfield API have separate balances, so you add them separately. In the same way, you do not need the OpenAI API or Claude API to see Codex or your Claude plan.
 
 > [!NOTE]
-> The links were tested with the replies each service documents, and the API links with a wrong key at the real service. Apart from Wispr Flow, they have not been tested with a real account yet. If one shows something odd, please [open an issue](https://github.com/101shreshth/ai-usage-widget/issues).
+> The services were tested with the replies each one documents, and the APIs with a wrong key at the real service. Wispr Flow and the Higgsfield plan were also tested with a real account, the others not yet. If one shows something odd, please [open an issue](https://github.com/101shreshth/ai-usage-widget/issues).
 
 ## What is and isn't counted
 
-| | Percent of limit | Token chart |
+| | Percent of limit | Tokens tab |
 | --- | --- | --- |
 | Claude Code on this PC | Yes | Yes |
 | Claude website and phone app | Included, and refreshed the next time you use Claude Code | No |
@@ -138,8 +147,8 @@ Tasks are shown for Claude Code (in the terminal or the desktop app) and Codex o
 
 - **It never reads your sign-in.** The widget does not open Claude's or Codex's credential files, and does not ask you to log in.
 - **It keeps counts, not conversations.** To count tokens it reads the log files that Claude Code and Codex already keep on your PC. It stores token counts, model names and times, never message text.
-- **Task names stay in memory.** To show the task in progress it also reads chat titles or project folder names, the steps of the plan, and which kind of tool is running. These are never saved or sent. To turn this off, choose **⋯**, then **Show current tasks**.
-- **It sends nothing about you.** There is no tracking. The widget goes online for two things: services you link yourself, and a check for a new version on GitHub once a day. To turn the check off, choose **⋯**, then **Update automatically**.
+- **Task names stay in memory.** To show the task in progress it also reads chat titles or project folder names, the steps of the plan, and which kind of tool is running. These are never saved or sent. To turn this off, press the gear and untick **Show what Claude and Codex are working on**.
+- **It sends nothing about you.** There is no tracking. The widget goes online for two things: services you add yourself, and a check for a new version on GitHub once a day. To turn the check off, press the gear and untick **Update by itself**.
 - **Keys and sign-ins are encrypted** with Windows data protection, so only your Windows account on this PC can read them. Each one is sent only to its own service.
 - **Higgsfield's sign-in allows more than the widget uses.** Higgsfield offers apps one kind of access, which could also create things. The widget only asks for your balance and your list of transactions.
 - **Wispr Flow's dictations are never opened.** Only the word counts and your plan are read, from its settings file.
@@ -152,17 +161,20 @@ Tasks are shown for Claude Code (in the terminal or the desktop app) and Codex o
 | To | Do this |
 | --- | --- |
 | Move it | Drag it anywhere, on any screen |
-| See more or less | Drag an edge or a bottom corner. Small shows your limits and the current step. Larger adds every step, then the chart, then the models |
-| Switch between small and full | Press the **^** button |
-| Go back to the first size | **⋯**, then **Reset size** |
-| Keep it above other windows | **⋯**, then **Keep on top of other windows** |
-| Hide or show it | Use the icon in the notification area, by the clock |
-| Get a new version now | **⋯**, then **Check for updates** |
-| Close it | **⋯**, then **Exit** |
+| See more or less | Drag an edge or a bottom corner. Small shows the answer, your limits and the current step. Larger adds a line for each of the other tabs, then every step. If something doesn't fit, the widget says so, and **Show all** makes room |
+| Make the text larger, or choose light or dark | The gear |
+| Switch between small and full | Press the arrow next to the gear |
+| Go back to the first size and place | The gear, then **Reset size and place** |
+| Keep it above other windows | The gear, then **Keep on top of other windows** |
+| Stop the messages about limits | The gear, then untick **Tell me before something runs out** |
+| Hide it | Right-click it, then **Hide widget** |
+| Show it again | Click its icon by the clock |
+| Get a new version now | The gear, then **Check for updates** |
+| Close it | Right-click it, then **Exit** |
 
 ## If something looks wrong
 
-**The widget is hidden.** It lives on the desktop, so open windows cover it. Press Win+D, or click its icon by the clock to bring it to the front. To keep it there, choose **⋯**, then **Keep on top of other windows**.
+**The widget is hidden.** It lives on the desktop, so open windows cover it. Press Win+D, or click its icon by the clock to bring it to the front. To keep it there, press the gear and tick **Keep on top of other windows**.
 
 **A task shows no steps.** Steps appear when Claude or Codex writes a plan, which they skip for short tasks. Some Codex versions do not write the plan to their log. The widget then shows the chat and what it is doing.
 
@@ -174,7 +186,7 @@ Tasks are shown for Claude Code (in the terminal or the desktop app) and Codex o
 
 **A percentage looks old.** Each app reports its limits only when you use it. Rest the mouse on a bar to see when it was reported.
 
-**A linked service shows a warning.** The card says what is wrong. A refused key usually means the wrong kind: OpenAI and Claude need an admin key, and fal needs one that may read billing. To replace a key, press **+**, remove the link and add it again.
+**A service stopped updating.** Press **Fix this** and follow the steps. A refused key usually means the wrong kind: OpenAI and Claude need an admin key, and fal needs one with the BILLING preset.
 
 **Spending looks a little behind.** Services report it with a delay, and count their days in UTC.
 
@@ -187,7 +199,7 @@ Tasks are shown for Claude Code (in the terminal or the desktop app) and Codex o
 1. In Windows **Settings**, open **Apps**, then **Installed apps**, and uninstall **AI Usage**. It asks whether to delete your settings and links too.
 2. Remove the plugin: `claude plugin uninstall usage-bridge`
 
-If you ran it without installing, choose **⋯**, then **Exit**, and delete the file and the `.ai-usage` folder inside your user folder.
+If you ran it without installing, right-click the widget, choose **Exit**, and delete the file and the `.ai-usage` folder inside your user folder.
 
 ## Build it yourself
 

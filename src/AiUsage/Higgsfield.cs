@@ -115,7 +115,7 @@ public static class Higgsfield
         if (s.ClientSecret is { Length: > 0 } secret) form["client_secret"] = secret;
         using var res = await Links.Http.PostAsync(Links.At(Own(s.TokenUrl)), new FormUrlEncodedContent(form), stop);
         if (res.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
-            throw new LinkException("Your Higgsfield sign-in has ended. Remove this link and add it again.") { IsRefused = true };
+            throw new LinkException("Your Higgsfield sign-in has ended. Sign in again to go on.") { IsRefused = true };
         if (!res.IsSuccessStatusCode) throw new LinkException($"Higgsfield answered with error {(int)res.StatusCode}.");
         var d = await Parse(res, stop);
         s.Access = Links.Text(d, "access_token") ?? throw new LinkException("Higgsfield's reply wasn't in the expected format.");
@@ -127,7 +127,7 @@ public static class Higgsfield
 
     public static async Task Read(LinkConfig c, ProviderView v)
     {
-        var s = JsonSerializer.Deserialize<Session>(c.Key ?? throw new LinkException("This sign-in can't be read any more. Remove the link and add it again."))!;
+        var s = JsonSerializer.Deserialize<Session>(c.Key ?? throw new LinkException("This sign-in can't be read any more. Sign in again to go on.") { IsRefused = true })!;
         if (s.Expires < DateTimeOffset.UtcNow.AddMinutes(1)) await Renew(c, s);
         try { await ReadWith(s, c, v); }
         catch (LinkException e) when (e.IsRefused)
@@ -141,7 +141,7 @@ public static class Higgsfield
     {
         // A renewed sign-in replaces the old one, so only the running widget may do it.
         if (Paths.ReadOnly) throw new LinkException("Open the widget to refresh this sign-in.");
-        if (s.Refresh is null) throw new LinkException("Your Higgsfield sign-in has ended. Remove this link and add it again.");
+        if (s.Refresh is null) throw new LinkException("Your Higgsfield sign-in has ended. Sign in again to go on.") { IsRefused = true };
         await Exchange(s, new() { ["grant_type"] = "refresh_token", ["refresh_token"] = s.Refresh, ["resource"] = Server }, CancellationToken.None);
         c.Key = JsonSerializer.Serialize(s);
         c.IsChanged = true;
@@ -215,7 +215,7 @@ public static class Higgsfield
         if (chat is not null) req.Headers.TryAddWithoutValidation("Mcp-Session-Id", chat);
         using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         using var res = await Links.Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, limit.Token);
-        if (res.StatusCode == HttpStatusCode.Unauthorized) throw new LinkException("Your Higgsfield sign-in has ended. Remove this link and add it again.") { IsRefused = true };
+        if (res.StatusCode == HttpStatusCode.Unauthorized) throw new LinkException("Your Higgsfield sign-in has ended. Sign in again to go on.") { IsRefused = true };
         if (!res.IsSuccessStatusCode) throw new LinkException($"Higgsfield answered with error {(int)res.StatusCode}.");
         chat = res.Headers.TryGetValues("Mcp-Session-Id", out var given) ? given.First() : chat;
         if (id is null) return (default, chat);

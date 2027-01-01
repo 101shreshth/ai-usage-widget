@@ -122,7 +122,7 @@ public static class Theme
         ["Surface"] = ("#FFFFFFFF", "#FF191919"), ["Raised"] = ("#FFFFFFFF", "#FF2C2C2C"), ["Track"] = ("#FFEFEFEF", "#FF303030"),
         ["Selected"] = ("#FFFFFFFF", "#FF4A4A4A"), ["Hover"] = ("#12000000", "#16FFFFFF"), ["Line"] = ("#FFE7E7E7", "#FF303030"), ["Axis"] = ("#FFC2C2C2", "#FF474747"),
         ["Ink"] = ("#FF191919", "#FFEFEFEF"), ["Ink2"] = ("#FF666666", "#FF9C9C9C"),
-        ["Warn"] = ("#FFFBB315", "#FFFBB315"), ["Crit"] = ("#FFDC3C3D", "#FFDC3C3D"),
+        ["Good"] = ("#FF008A17", "#FF0AAC23"), ["Warn"] = ("#FFFBB315", "#FFFBB315"), ["Crit"] = ("#FFDC3C3D", "#FFDC3C3D"),
         ["S0"] = ("#FF257DE0", "#FF338CED"), ["S1"] = ("#FFF47230", "#FFE76624"), ["S2"] = ("#FF00B894", "#FF00A888"),
         ["S3"] = ("#FFF2A600", "#FFD28E05"), ["S4"] = ("#FFEE7FAC", "#FFE24D8B"), ["S5"] = ("#FF008A17", "#FF0AAC23"),
         ["S6"] = ("#FF6A4CE2", "#FF9887EF"), ["S7"] = ("#FFEC4647", "#FFEB6263"), ["S-1"] = ("#FF8A8A8A", "#FF8A8A8A"),
@@ -130,6 +130,9 @@ public static class Theme
 
     public static bool SystemIsDark =>
         Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1) is 0;
+
+    /// <summary>What the user chose, or else what Windows uses.</summary>
+    public static bool IsDark(Settings s) => s.Look switch { "dark" => true, "light" => false, _ => SystemIsDark };
 
     public static void Apply(bool dark)
     {

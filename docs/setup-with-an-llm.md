@@ -1,6 +1,6 @@
 # Set up AI Usage for someone
 
-This page is for an AI assistant that can run commands on the user's Windows PC, such as Claude Code or Codex. It installs the AI Usage desktop widget, turns on Claude's limits, and links the services the user wants.
+This page is for an AI assistant that can run commands on the user's Windows PC, such as Claude Code or Codex. It installs the AI Usage desktop widget, turns on Claude's limits, and adds the services the user wants.
 
 If you are a person, paste this to your assistant:
 
@@ -66,7 +66,7 @@ claude plugin install usage-bridge --marketplace 101shreshth/ai-usage-widget
 
 The percentages appear after the next message in a new Claude Code chat.
 
-## 4. Link other services
+## 4. Add other services
 
 Ask the user which of these they use. Don't add any they didn't mention.
 
@@ -80,31 +80,31 @@ Ask the user which of these they use. Don't add any they didn't mention.
 | Higgsfield API spending | `higgsfield-api` | Pastes a key ID and secret |
 | OpenAI API spending | `openai-api` | Pastes an **admin** key |
 | Claude API spending | `claude-api` | Pastes an **admin** key |
-| fal spending and balance | `fal` | Pastes a key that may read billing |
+| fal spending and balance | `fal` | Pastes a key with the **BILLING** preset |
 | OpenRouter spending | `openrouter` | Pastes an API key |
 | DeepSeek balance | `deepseek` | Pastes an API key |
-| Deepgram balance | `deepgram` | Pastes an API key |
+| Deepgram balance | `deepgram` | Pastes a key with the Admin or Owner role |
 
-Codex and a Claude plan are found on their own. They don't need the OpenAI or Claude API links, which are for separate pay-as-you-go accounts.
+Codex and a Claude plan are found on their own. They don't need `openai-api` or `claude-api`, which are for separate pay-as-you-go accounts.
 
 ```powershell
 $app = "$env:USERPROFILE\.ai-usage\app\AiUsage.exe"
 Start-Process $app -ArgumentList '--add', 'higgsfield-api'
 ```
 
-For a service that needs a key or a sign-in, this opens a window on the user's screen. Tell them it is open, and that the **Get a key** button there leads to the right page. One service at a time is easiest.
+For a service that needs a key or a sign-in, this opens a window on the user's screen. Tell them it is open. It lists the steps, and the first one has a button that opens the right page. When it works, the window shows the first figures and closes by itself. One service at a time is easiest.
 
 Wispr Flow is added straight away. So are these two:
 
 ```powershell
-# A counter for an app that shares no usage. The user taps + for each message. Periods: 5h, day, week, month.
+# A counter for an app that shares no usage. The user presses + for each message. Periods: 5h, day, week, month.
 Start-Process $app -ArgumentList '--add', 'counter', '--name', 'Gemini', '--limit', '100', '--period', 'day' -Wait
 
 # Anything else that can write a JSON file. The format is in usage-feed.md.
 Start-Process $app -ArgumentList '--add', 'feed', '--name', '"My service"', '--source', '"C:\path\to\usage.json"' -Wait
 ```
 
-The widget shows a new link within a few seconds. If a service isn't in the table, see [the usage feed format](usage-feed.md): a short script that writes one file is enough.
+The widget shows a new service within a few seconds. If a service isn't in the table, see [the usage feed format](usage-feed.md): a short script that writes one file is enough.
 
 ## 5. Check
 
@@ -124,12 +124,13 @@ This prints a report without any keys in it.
 
 - The widget sits on the desktop, behind open windows. **Win+D** shows it, and so does its icon by the clock.
 - Drag it anywhere. Drag an edge to see more or less.
-- **+** links another service. **⋯** has the other choices, including **Keep on top of other windows** and **Start with Windows**.
-- It looks for a new version once a day and updates itself. **⋯**, then **Update automatically** turns that off.
+- **+ Add** adds another service. The gear has the settings and a help page, including **Keep on top of other windows** and **Start with Windows**.
+- A Windows message tells them before a limit runs out. The gear turns that off.
+- It looks for a new version once a day and updates itself. **Update by itself**, under the gear, turns that off.
 
 ## Remove it
 
-Ask first. This keeps the user's settings and links:
+Ask first. This keeps the user's settings and services:
 
 ```powershell
 Start-Process "$env:USERPROFILE\.ai-usage\app\AiUsage.exe" -ArgumentList '--uninstall', '--quiet' -Wait

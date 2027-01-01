@@ -13,7 +13,11 @@ Bug reports and pull requests are welcome. When you report a problem, please rem
 | `src/AiUsage/Hub.cs` | Turns every source into the cards on the widget |
 | `src/AiUsage/Model.cs` | Shared types, prices, number formats and the pace sentence |
 | `src/AiUsage/MainWindow.cs`, `MainWindow.Tabs.cs`, `ColumnChart.cs` | The widget and its tabs |
-| `src/AiUsage/LinkWindow.cs` | The "Link a service" window |
+| `src/AiUsage/MainWindow.Answer.cs` | The sentence at the top, and the help for what is missing or broken |
+| `src/AiUsage/Alerts.cs` | When to show a Windows message |
+| `src/AiUsage/ClaudePlugin.cs` | The "Turn on limits" button |
+| `src/AiUsage/LinkWindow.cs` | The "Add a service" window |
+| `src/AiUsage/SettingsWindow.cs` | Settings and help |
 | `src/AiUsage/Setup.cs`, `SetupWindow.cs`, `Updater.cs` | Installing, removing and updating |
 | `src/AiUsage/App.xaml.cs` | Startup, commands, the tray icon and the menu |
 | `src/AiUsage/Desktop.cs` | Staying on the desktop, coming to the front while it is dragged, colors, starting with Windows |
@@ -28,7 +32,7 @@ $env:AI_USAGE_DATA = 'C:\Temp\sample\.ai-usage'
 dotnet run --project src/AiUsage -c Release -- --snapshot C:\Temp\widget.png --dark --days 7
 ```
 
-`--snapshot` draws the widget to a picture and exits. It also takes `--light`, `--compact`, `--width` and `--height` with a number, `--days 1`, `7` or `30`, `--tab Overview`, `Credits` or `Api`, `--link-snapshot <file>` and `--setup-snapshot <file>` for the other windows, and `--dump <file>` for the totals as JSON.
+`--snapshot` draws the widget to a picture and exits. It also takes `--light`, `--compact`, `--width` and `--height` with a number, `--days 1`, `7` or `30`, `--tab Overview`, `Tokens`, `Credits` or `Api`, `--zoom` with a text size such as `1.3`, `--link-snapshot <file>`, `--options-snapshot <file>` and `--setup-snapshot <file>` for the other windows, and `--dump <file>` for the totals as JSON.
 
 With `AI_USAGE_DATA` set, installing and "Start with Windows" use that folder and a test key in the registry, so they never touch your own icons or settings. `AI_USAGE_TEST_SERVER`, set to an address on your own PC, receives every request instead of the real services. The path then starts with the name of the real server.
 
@@ -50,7 +54,7 @@ Edit the table in `Model.cs`. Put longer model names above shorter ones that sta
 
 1. Raise `<Version>` in `AiUsage.csproj` and describe the changes in `CHANGELOG.md`.
 2. Push, and wait for the build. It makes `AiUsage-Setup.exe` and a zip with the same app.
-3. Publish a release with the matching tag, such as `v1.2.1`, and attach both files from that build. If they are missing, the workflow builds and attaches them.
+3. Publish a release with the matching tag, such as `v1.3.1`, and attach both files from that build. If they are missing, the workflow builds and attaches them.
 
 Installed copies update themselves from `AiUsage-win-x64.zip` in the latest release. It must hold `AiUsage.exe`, and both file names must stay as they are. Try the files before you publish them.
 

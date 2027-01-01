@@ -39,9 +39,12 @@ public partial class App : Application
     {
         base.OnStartup(e);
         _args = e.Args;
-        Theme.Apply(Has("--dark") || (!Has("--light") && Theme.SystemIsDark));
+        _settings = Settings.Load();
+        bool isLook = Has("--snapshot") || Has("--check") || Has("--status") || Has("--link-snapshot") || Has("--options-snapshot") || Has("--setup-snapshot");
+        Ui.Zoom = isLook ? double.Parse(Arg("--zoom") ?? "1", CultureInfo.InvariantCulture) : Math.Clamp(_settings.TextSize, 1, 1.3);
+        Theme.Apply(Has("--dark") || (!Has("--light") && Theme.IsDark(_settings)));
 
-        if (Has("--snapshot") || Has("--check") || Has("--status"))
+        if (isLook)
         {
             Paths.ReadOnly = true;
             await Look();
@@ -52,7 +55,7 @@ public partial class App : Application
         else
         {
             if (Arg("--after") is { } pid) await Task.Run(() => Setup.WaitFor(pid));
-            _settings = Settings.Load();
+            _settings = Settings.Load(); // the copy before this one may have saved something while it closed
             if (Setup.IsPackaged && !Setup.IsInstalled && !string.Equals(_settings.RunFrom, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)) SetUp(false, false);
             else await StartWidget();
         }
@@ -89,7 +92,8 @@ public partial class App : Application
         if (Arg("--height") is { } high) s.Height = double.Parse(high, CultureInfo.InvariantCulture);
         if (Arg("--dump") is { } dump) Dump(dump);
         if (Arg("--snapshot") is { } picture) new MainWindow(_hub, s, null).Snapshot(picture);
-        if (Arg("--link-snapshot") is { } link) new LinkWindow(_hub, s.Tab, KindInfo.All.FirstOrDefault(k => k.Code == Arg("--kind"))).Snapshot(link);
+        if (Arg("--link-snapshot") is { } link) new LinkWindow(_hub, KindInfo.All.FirstOrDefault(k => k.Code == Arg("--kind")), _hub.LinkList.FirstOrDefault(l => l.Name == Arg("--change")), Has("--mine")).Snapshot(link);
+        if (Arg("--options-snapshot") is { } options) new SettingsWindow(s, Has("--help-page")).Snapshot(options);
         if (Arg("--setup-snapshot") is { } setup) new SetupWindow(Has("--goodbye")).Snapshot(setup);
     }
 
@@ -130,10 +134,9 @@ public partial class App : Application
         bool isReady = kind.Kind is LinkKind.WisprFlow or LinkKind.Counter || (kind.Kind == LinkKind.Feed && Arg("--source") is not null);
         if (!isReady)
         {
-            var w = new LinkWindow(_hub, kind.Tab, kind) { WindowStartupLocation = WindowStartupLocation.CenterScreen, ShowInTaskbar = true };
+            var w = new LinkWindow(_hub, kind) { WindowStartupLocation = WindowStartupLocation.CenterScreen, ClosesItself = true };
             w.Closed += (_, _) => Shutdown(w.IsAdded ? 0 : 1);
-            w.Show();
-            w.Activate();
+            Ui.Present(w);
             return;
         }
         string name = Arg("--name") ?? kind.DefaultName;
@@ -172,8 +175,7 @@ public partial class App : Application
             _settings.Save();
             await StartWidget();
         };
-        w.Show();
-        w.Activate();
+        Ui.Present(w);
     }
 
     // ---- the widget ----
@@ -194,10 +196,8 @@ public partial class App : Application
         bool isNew = _settings.FinishSetup, isUpdated = _settings.LastVersion is not null && _settings.LastVersion != Setup.Version;
         await Task.Run(() => Setup.Finish(_settings));
         if (_settings.LastVersion != Setup.Version) { _settings.LastVersion = Setup.Version; _settings.Save(); }
-#pragma warning disable WFO5001 // follows the Windows light or dark setting
-        Forms.Application.SetColorMode(Forms.SystemColorMode.System);
-#pragma warning restore WFO5001
-        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => { Theme.Apply(Theme.SystemIsDark); _window?.Render(); });
+        ApplyLook();
+        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(ApplyLook);
 
         AddTray();
         OpenWindow(isUpdated ? $"Updated to version {Setup.Version}" : null);
@@ -208,7 +208,7 @@ public partial class App : Application
             await _hub.Refresh(false);
             if (_settings.AutoUpdate && Setup.IsPackaged && DateTimeOffset.Now >= _nextCheck && _window is not { IsInUse: true }) await CheckForUpdate(false);
         };
-        _hub.Changed += UpdateTray;
+        _hub.Changed += () => { UpdateTray(); Alert(); };
         _watchTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _watchTimer.Tick += async (_, _) =>
         {
@@ -233,7 +233,7 @@ public partial class App : Application
         return true;
     }
 
-    private void Quit()
+    internal void Quit()
     {
         _exiting = true;
         if (_tray is not null) _tray.Visible = false;
@@ -285,9 +285,53 @@ public partial class App : Application
 
     private void ShowWidget() => _window?.Present();
 
+    // ---- what the settings window changes ----
+
+    private void ApplyLook()
+    {
+#pragma warning disable WFO5001 // colors the menu
+        Forms.Application.SetColorMode(_settings.Look switch { "dark" => Forms.SystemColorMode.Dark, "light" => Forms.SystemColorMode.Classic, _ => Forms.SystemColorMode.System });
+#pragma warning restore WFO5001
+        Theme.Apply(Theme.IsDark(_settings));
+        _window?.Render();
+    }
+
+    internal void SetLook(string? look) { _settings.Look = look; _settings.Save(); ApplyLook(); }
+
+    internal void SetTextSize(double size)
+    {
+        double was = Ui.Zoom;
+        _settings.TextSize = Ui.Zoom = size;
+        _window?.Zoom(was);
+    }
+
+    internal async void SetTasks(bool isOn)
+    {
+        _settings.ShowTasks = isOn;
+        _settings.Save();
+        await _hub.Watch(isOn);
+        _window?.Render();
+    }
+
+    internal void SetOnTop(bool isOn) => _window?.SetOnTop(isOn);
+    internal void LookForUpdate() => _ = CheckForUpdate(true);
+    internal void ResetPlace() => _window?.ResetPlace();
+
+    /// <summary>A Windows message when something is about to run out, or is ready again.</summary>
+    private void Alert()
+    {
+        if (!_hub.Ready) return;
+        string before = JsonSerializer.Serialize(_settings.Told);
+        var news = Alerts.Check(_hub.Views, _settings.Told, DateTimeOffset.Now);
+        if (JsonSerializer.Serialize(_settings.Told) != before) _settings.Save();
+        if (!_settings.Alerts || news.Count == 0) return;
+        Say(news[0].Title, string.Join("\n", news.Skip(1).Select(n => n.Title + ".").Prepend(news[0].Text)), ShowWidget);
+    }
+
     private void Say(string title, string text, Action? onClick)
     {
         _onBalloon = onClick;
+        if (Links.IsTest) { File.AppendAllText(Path.Combine(Paths.Data, "said.txt"), $"{title} | {text}\n"); return; }
         _tray?.ShowBalloonTip(10000, title, text, Forms.ToolTipIcon.None);
     }
 
@@ -313,7 +357,7 @@ public partial class App : Application
     {
         if (_tray is null) return;
         var lines = _hub.Views.Where(v => v.Limits.Count > 0)
-            .Select(v => $"{v.Name}: " + string.Join(", ", v.Limits.Select(l => $"{l.Label} {l.Percent:0}%")));
+            .Select(v => $"{v.Name}: " + string.Join(", ", v.Limits.Select(l => $"{l.Label.ToLower(CultureInfo.CurrentCulture)} {l.Percent:0}% used")));
         string text = string.Join("\n", lines);
         _tray.Text = text.Length == 0 ? "AI Usage" : text.Length > 120 ? text[..120] : text;
     }
@@ -331,32 +375,17 @@ public partial class App : Application
     private void Fill(Forms.ContextMenuStrip m)
     {
         m.Items.Clear();
-        void Item(string text, Action run, bool? on = null) =>
-            m.Items.Add(new Forms.ToolStripMenuItem(text, null, (_, _) => run()) { Checked = on ?? false });
+        void Item(string text, Action run) => m.Items.Add(new Forms.ToolStripMenuItem(text, null, (_, _) => run()));
 
         if (_window is { IsVisible: true }) Item("Hide widget", () => _window.Hide());
         else Item("Show widget", ShowWidget);
+        Item(_window?.IsSmall == true ? "Show more" : "Show less", () => _window?.ToggleSize());
         Item("Refresh now", () => _ = _hub.Refresh(true));
-        Item("Link a service…", () => _window?.OpenLinks());
         m.Items.Add(new Forms.ToolStripSeparator());
-        Item("Small size", () => _window?.ToggleSize(), _window?.IsSmall);
-        Item("Reset size", () => _window?.ResetSize());
-        Item("Show current tasks", async () =>
-        {
-            _settings.ShowTasks = !_settings.ShowTasks;
-            _settings.Save();
-            await _hub.Watch(_settings.ShowTasks);
-            _window?.Render();
-        }, _settings.ShowTasks);
-        Item("Keep on top of other windows", () => _window?.SetOnTop(!_settings.OnTop), _settings.OnTop);
-        Item("Start with Windows", () => AutoStart.IsOn = !AutoStart.IsOn, AutoStart.IsOn);
+        Item("Add a service\u2026", () => _window?.OpenLinks());
+        Item("Settings\u2026", () => _window?.OpenSettings());
+        Item("Help", () => _window?.OpenSettings(true));
         m.Items.Add(new Forms.ToolStripSeparator());
-        if (Setup.IsPackaged)
-        {
-            Item("Update automatically", () => { _settings.AutoUpdate = !_settings.AutoUpdate; _settings.Save(); }, _settings.AutoUpdate);
-            Item("Check for updates", () => _ = CheckForUpdate(true));
-        }
-        Item($"About version {Setup.Version}", () => Ui.Open(Setup.Page));
         Item("Exit", Quit);
     }
 

@@ -1,6 +1,6 @@
 # Usage feed format
 
-Any tool can appear on the widget by offering a small piece of JSON. Press **+**, choose **Usage file or address**, and give either:
+Any tool can appear on the widget by offering a small piece of JSON. Press **+ Add**, choose **Your own figures**, and give either:
 
 - the path of a file on your PC, read every 30 seconds, or
 - an `https` address, or an `http` address on your own PC, read every 10 minutes.

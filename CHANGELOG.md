@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.0
+
+Easier to read and to set up.
+
+- New: one sentence at the top says whether you're on track, or what runs out first
+- New: a Windows message before a limit, credits or a budget runs out, and when you can go on
+- New: **Turn on limits** adds the Claude plugin with one click
+- New: a Tokens tab with the chart, the cost at API prices, the models, and what the tokens were
+- New: a settings and help window, with text size, colors, and a short explanation of everything on the widget
+- New: change a service's name or key without removing it
+- Adding a service is now one list with a search field, numbered steps, and a check that shows your first figures
+- A service that needs a new key or sign-in says so at every size, with a button that leads to the fix
+- Limits come first. The small size keeps what matters most
+- When parts don't fit at the size you chose, the widget says so and offers to show them
+- Fixed: pulling the bottom edge down seemed to do nothing until a whole part fitted. The edge now follows the mouse
+- Fixed: a key that was refused after working for a while offered "Try again" instead of a way to replace it
+- Fixed: the steps for fal, Deepgram, HeyGen and Claude API keys were wrong or incomplete
+
 ## 1.2.0
 
 - New: a Credits tab for Higgsfield, Wispr Flow, ElevenLabs, HeyGen and Runway

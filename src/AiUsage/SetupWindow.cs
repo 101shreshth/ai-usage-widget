@@ -62,7 +62,7 @@ public sealed class SetupWindow : Window
 
         var icon = Add(Ui.Check("Put an icon on the desktop", old is null), 16);
         var auto = Add(Ui.Check("Open it when I sign in to Windows", old is null || AutoStart.IsOn), 8);
-        Add(Ui.Text($"Installs only for you, in {Setup.Folder}. No administrator rights needed. It looks for a new version on GitHub once a day, which you can turn off in its menu.", 12, "Ink2", wrap: true), 14);
+        Add(Ui.Text($"Installs only for you, in {Setup.Folder}. No administrator rights needed. It looks for a new version on GitHub once a day, which you can turn off in its settings.", 12, "Ink2", wrap: true), 14);
 
         var go = Ui.Button(old is null ? "Install" : isSame ? "Install again" : "Update", true, () => { });
         go.Click += async (_, _) =>

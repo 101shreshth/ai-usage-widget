@@ -24,8 +24,7 @@ public sealed class Hub
     /// <summary>Colors for links, in order. Claude has 1 and Codex has 2.</summary>
     private static readonly int[] Colors = { 3, 4, 5, 6, 7, 0, 1, 2 };
 
-    public const string NeedsPlugin = "To see your limits, add a small plugin: run this once in a terminal, then send a message in Claude Code.";
-    public const string PluginCommand = "claude plugin install usage-bridge --marketplace " + Setup.Repo;
+    public const string NeedsPlugin = "See how much of your 5-hour and weekly limits is left. This adds a small plugin to Claude Code.";
 
     public List<LinkConfig> LinkList { get; private set; } = new();
     public List<ProviderView> Views { get; private set; } = new();
@@ -35,6 +34,8 @@ public sealed class Hub
     public IReadOnlyList<TaskView> Tasks { get; private set; } = Array.Empty<TaskView>();
 
     public event Action? Changed;
+    /// <summary>A service was added, here or by a command, and its figures have been read.</summary>
+    public event Action<ProviderView>? Added;
     public event Action? TasksChanged;
 
     public Hub() => Higgsfield.Renewed = SaveChanged;
@@ -93,7 +94,7 @@ public sealed class Hub
         // A short break in the connection should not wipe the last good figures.
         if (v.IsProblem && v.Big is null && _linkViews.TryGetValue(link.Id, out var old) && (old.Big is not null || old.Limits.Count > 0))
         {
-            (old.Note, old.IsProblem) = (v.Note, true);
+            (old.Note, old.IsProblem, old.IsRefused) = (v.Note, true, v.IsRefused);
             return;
         }
         _linkViews[link.Id] = v;
@@ -116,8 +117,9 @@ public sealed class Hub
     }
 
     /// <summary>
-    /// Takes over links that another copy of this app added or removed, such as the --add command. Links that are
-    /// already here stay the same objects, because one of them may be in the middle of renewing its sign-in.
+    /// Takes over what another copy of this app changed, such as the --add command. Links that are already here stay
+    /// the same objects, because one of them may be in the middle of renewing its sign-in. Their contents come from the
+    /// file, or this copy would later save an old sign-in over a renewed one.
     /// </summary>
     private bool Sync()
     {
@@ -127,7 +129,9 @@ public sealed class Hub
         int before = LinkList.Count;
         foreach (var l in LinkList.Where(l => !ids.Contains(l.Id)).ToList()) Forget(l);
         bool isChanged = LinkList.Count != before;
-        foreach (var l in file.Where(l => LinkList.All(x => x.Id != l.Id))) { LinkList.Add(l); isChanged = true; }
+        foreach (var l in file)
+            if (LinkList.Find(x => x.Id == l.Id) is not { } mine) { LinkList.Add(l); isChanged = true; }
+            else if (!mine.IsChanged && mine.TakeFrom(l)) { _linkViews.Remove(l.Id); isChanged = true; }
         return isChanged;
     }
 
@@ -140,13 +144,17 @@ public sealed class Hub
 
     public async Task Reload()
     {
+        var known = LinkList.Select(l => l.Id).ToHashSet();
         if (!Ready || !Sync()) return;
         Build();
         Changed?.Invoke();
-        await Task.WhenAll(LinkList.Where(l => !_linkViews.ContainsKey(l.Id)).ToList().Select(ReadLink));
+        var fresh = LinkList.Where(l => !_linkViews.ContainsKey(l.Id)).ToList();
+        var added = fresh.Where(l => !known.Contains(l.Id)).ToList();
+        await Task.WhenAll(fresh.Select(ReadLink));
         SaveChanged();
         Build();
         Changed?.Invoke();
+        if (added.Count > 0 && ViewOf(added[^1]) is { } v) Added?.Invoke(v);
     }
 
     /// <summary>Reads only the list of links, for a window that opens by itself.</summary>
@@ -161,10 +169,30 @@ public sealed class Hub
         Sync();
         LinkList.Add(link);
         Save();
+        await ReadAgain(link);
+        if (ViewOf(link) is { } v) Added?.Invoke(v);
+    }
+
+    /// <summary>Saves a link the user edited, and reads it again.</summary>
+    public async Task ChangeLink(LinkConfig link)
+    {
+        link.IsChanged = true; // what the user just typed wins over the file
+        Sync();
+        link.IsChanged = false;
+        Save();
+        _linkViews.Remove(link.Id);
+        await ReadAgain(link);
+    }
+
+    public async Task ReadAgain(LinkConfig link)
+    {
         await ReadLink(link);
+        SaveChanged();
         Build();
         Changed?.Invoke();
     }
+
+    public ProviderView? ViewOf(LinkConfig link) => Views.Find(v => v.Id == link.Id);
 
     public void RemoveLink(LinkConfig link)
     {
@@ -183,9 +211,7 @@ public sealed class Hub
         long old = DateTimeOffset.Now.AddDays(-40).ToUnixTimeSeconds();
         link.Taps.RemoveAll(t => t < old);
         Save();
-        await ReadLink(link);
-        Build();
-        Changed?.Invoke();
+        await ReadAgain(link);
     }
 
     public List<UsageRec> Tokens(DateTimeOffset from)

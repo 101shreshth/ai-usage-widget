@@ -41,7 +41,7 @@ public static partial class Links
         return doc.RootElement.Clone();
     }
 
-    private static string KeyOf(LinkConfig c) => c.Key ?? throw new LinkException("This key can't be read any more. Remove the link and add it again.");
+    private static string KeyOf(LinkConfig c) => c.Key ?? throw new LinkException("This key can't be read any more. Paste it again.") { IsRefused = true };
 
     internal static double? Number(JsonElement o, string name)
     {
